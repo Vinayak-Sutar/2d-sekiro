@@ -38,13 +38,14 @@ type Btn = {
 };
 
 const BTNS: Omit<Btn, 'x' | 'y' | 'r' | 'pointer' | 'flash'>[] = [
-  { id: 'jump', action: 'jump', kanji: '跳', label: 'JUMP', ux: -1.0, uy: -0.98, ur: 0.62 },
-  { id: 'attack', action: 'attack', kanji: '斬', label: 'STRIKE', ux: -2.42, uy: -0.86, ur: 0.68 },
-  { id: 'parry', action: 'parry', kanji: '弾', label: 'DEFLECT', ux: -1.98, uy: -2.24, ur: 0.6 },
-  { id: 'dash', action: 'dash', kanji: '疾', label: 'DASH', ux: -0.72, uy: -2.42, ur: 0.5 },
-  { id: 'fang', action: 'fang', kanji: '牙', label: 'FANG', ux: -0.62, uy: -3.58, ur: 0.38, slot: 'up' },
-  { id: 'ripple', action: 'ripple', kanji: '震', label: 'RIPPLE', ux: -1.7, uy: -3.5, ur: 0.38, slot: 'down' },
-  { id: 'bolt', action: 'bolt', kanji: '焔', label: 'BOLT', ux: -2.95, uy: -3.12, ur: 0.38, slot: 'side' },
+  // Strike + Deflect on the outer column (thumb's resting spot), Jump + Dash on the inner one
+  { id: 'attack', action: 'attack', kanji: '斬', label: 'STRIKE', ux: -1.05, uy: -0.95, ur: 0.68 },
+  { id: 'parry', action: 'parry', kanji: '弾', label: 'DEFLECT', ux: -0.85, uy: -2.4, ur: 0.6 },
+  { id: 'jump', action: 'jump', kanji: '跳', label: 'JUMP', ux: -2.42, uy: -0.86, ur: 0.62 },
+  { id: 'dash', action: 'dash', kanji: '疾', label: 'DASH', ux: -2.15, uy: -2.2, ur: 0.5 },
+  { id: 'fang', action: 'fang', kanji: '牙', label: 'FANG', ux: -0.62, uy: -3.78, ur: 0.38, slot: 'up' },
+  { id: 'ripple', action: 'ripple', kanji: '震', label: 'RIPPLE', ux: -1.72, uy: -3.62, ur: 0.38, slot: 'down' },
+  { id: 'bolt', action: 'bolt', kanji: '焔', label: 'BOLT', ux: -2.95, uy: -3.22, ur: 0.38, slot: 'side' },
   { id: 'heal', action: 'heal', kanji: '息', label: 'HEAL', ux: 0.85, uy: -3.4, ur: 0.4, left: true, slot: 'heal' },
 ];
 
