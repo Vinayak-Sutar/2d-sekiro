@@ -9,6 +9,7 @@ import { Ronin } from '../enemies/ronin';
 import { Spearman } from '../enemies/spearman';
 import { Shadow } from '../enemies/shadow';
 import { OniMonk } from '../enemies/oniMonk';
+import { Kagero } from '../enemies/kagero';
 import type { EntitySpawn } from './level01';
 import type { World } from '../world';
 
@@ -24,5 +25,6 @@ export function spawnEntity(s: EntitySpawn, w: World): Enemy {
     case 'spear': return new Spearman(s.x, s.y);
     case 'shadow': return new Shadow(s.x, s.y);
     case 'oni': return new OniMonk(s.x, s.y);
+    case 'kagero': return new Kagero(s.x, s.y);
   }
 }

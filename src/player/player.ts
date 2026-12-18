@@ -896,7 +896,7 @@ export class Player implements Body {
     if (attacker && !attacker.dead) {
       attacker.perilousT = 999; // spent: no second Mikiri off the same thrust
       attacker.vx = 0;
-      attacker.addPosture(w, attacker.postureMax * T.mikiriPosture);
+      attacker.addPosture(w, attacker.postureMax * T.mikiriPosture * attacker.answerPostureMult);
       if (attacker.state !== 'broken') attacker.stagger(40);
     }
     this.gainQi(T.qiPerPerfect);

@@ -73,6 +73,10 @@ export abstract class Enemy implements Body {
   kickTaken = false;
   /** Health damage taken from ordinary hits. Duelists shrug off chip: win by posture, not by trading. */
   vitalityMult = 1;
+  /** Scales the share of posture a Mikiri or jump-kick takes (bosses shrug off more). */
+  answerPostureMult = 1;
+  /** Duelists keep their vitality resistance while merely staggered (only a broken stance bares them). */
+  staggerKeepsVitality = false;
   /** Raise the 危 / posture marks above tall heads and hats. */
   markLift = 0;
   name = 'Enemy';
@@ -120,6 +124,13 @@ export abstract class Enemy implements Body {
 
   physics(w: World) {
     if (this.gravity) this.vy = Math.min(this.vy + 1750 * DT, 620);
+    // grounded foes don't walk (or get pushed) off a deep drop; steps and stairs are fine
+    if (this.gravity && this.grounded && this.vx !== 0) {
+      const ahead = this.cx + Math.sign(this.vx) * (this.w / 2 + 3);
+      let floor = false;
+      for (let dy = 4; dy <= 100 && !floor; dy += 12) floor = w.map.solidAt(ahead, this.feetY + dy) || w.map.standableAt(ahead, this.feetY + dy);
+      if (!floor) this.vx = 0;
+    }
     if (moveX(w.map, this, this.vx * DT)) this.vx = 0;
     if (this.gravity) {
       const r = moveY(w.map, this, this.vy * DT);
@@ -301,7 +312,8 @@ export abstract class Enemy implements Body {
     this.hitStreak++;
     this.hitStreakT = 0;
     const mult = this.state === 'stagger' || this.state === 'broken' ? 1.5 : 1;
-    this.hp -= hb.damage * mult * (mult > 1 ? 1 : this.vitalityMult);
+    const bare = this.state === 'broken' || (this.state === 'stagger' && !this.staggerKeepsVitality);
+    this.hp -= hb.damage * mult * (bare ? 1 : this.vitalityMult);
     if (hb.kind !== 'pogo' || this.state !== 'broken') this.addPosture(w, hb.damage * T.hitPostureMult);
     this.flash = 6;
     const kb = 1 - this.kbResist;

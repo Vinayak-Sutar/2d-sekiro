@@ -94,7 +94,7 @@ export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
   // jump kick: striking a sweeping enemy from above is a big posture blow
   if (!p.onGround && e.perilous === 'sweep' && e.perilousT < 70 && !e.kickTaken && (res === 'hit' || res === 'pogo' || res === 'blocked')) {
     e.kickTaken = true;
-    e.addPosture(w, e.postureMax * T.jumpKickPosture);
+    e.addPosture(w, e.postureMax * T.jumpKickPosture * e.answerPostureMult);
     w.fx.push(new TextPop(e.cx, e.y - 10, 'Jump Kick', GOLD, 9, 0.7));
     sfx.play('mikiri', 0.7);
   }

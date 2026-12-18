@@ -21,6 +21,22 @@ export class Ronin extends Enemy {
   delayed = false;
   sway = 0;
   last: Move | null = null;
+  // look + reach, so a stronger duelist can reuse this body
+  protected reach = 1;
+  protected trail = CREAM;
+  protected bladeLen = 34;
+  protected bodyScale = 1;
+  protected robe = '#1b1613';
+  protected collar = '#d9cfb8';
+  protected cord = '#b3281d';
+  protected eye = '#f0b04a';
+  protected bladeCol = '#e9e3d3';
+  /** extra pose rules for subclass states; return true when handled */
+  protected poseFor(_s: string, _t: number, _set: (blade: number, lean: number, hx: number, hy: number, crouch: number) => void): boolean { return false; }
+  /** states that show the parry glint at the blade tip */
+  protected cueStates = ['c1w', 'c2w', 'c3w', 'cqw'];
+  /** drawn on top of the body, in the same local space (head at about y -24 above the hip) */
+  protected drawExtras(_ctx: CanvasRenderingContext2D, _c: Col, _w: World) {}
 
   constructor(x: number, y: number) {
     super(x, y, 20, 42, 150);
@@ -62,7 +78,7 @@ export class Ronin extends Enemy {
     if (finisher && this.state !== 'broken') this.stagger(38);
   }
 
-  private choose(w: World): string {
+  protected choose(w: World): string {
     const adx = this.distX(w);
     const opts: [Move, number][] = adx < 115
       ? [['combo', 3], ['thrust', 1.1], ['sweep', 1.1]]
@@ -179,21 +195,21 @@ export class Ronin extends Enemy {
   }
 
   /** Last frames of a windup: a committed step in to reach. */
-  private windStep(w: World, hit: number) {
+  protected windStep(w: World, hit: number) {
     const adx = this.distX(w);
     this.vx = this.t >= hit - 7 ? this.facing * Math.min(280, Math.max(0, adx - 36) * 7) : 0;
   }
 
-  private cut(w: World, idx: number, dmg: number) {
+  protected cut(w: World, idx: number, dmg: number) {
     if (this.t === 0) {
       sfx.play(idx === 2 ? 'swishHeavy' : 'swish', 0.85);
       this.vx = this.facing * 120;
       const down = idx !== 1;
       const a0 = this.facing > 0 ? (down ? -2.3 : 1.3) : (down ? -0.84 : 1.84);
       const a1 = this.facing > 0 ? (down ? 0.8 : -1.5) : (down ? -3.94 : -1.64);
-      w.fx.push(new SlashArc(this.cx + this.facing * 8, this.feetY - 26, 30, a0, a1, idx === 2 ? 9 : 7, 0.16, CREAM));
+      w.fx.push(new SlashArc(this.cx + this.facing * 8, this.feetY - 26, 30 * this.reach, a0, a1, idx === 2 ? 9 : 7, 0.16, this.trail));
     }
-    if (this.t < 5) this.emit(w, -6, -44, 60, 42, { damage: dmg, kbx: this.facing * 200, hitstop: 5 });
+    if (this.t < 5) this.emit(w, -6, -44 * this.reach, 60 * this.reach, 42 * this.reach, { damage: dmg, kbx: this.facing * 200, hitstop: 5 });
   }
 
   drawBody(ctx: CanvasRenderingContext2D, fx: number, fy: number, c: Col, w: World) {
@@ -213,10 +229,11 @@ export class Ronin extends Enemy {
     else if (s === 'guard') { blade = -1.35; lean = -0.12; hand = { x: 8, y: -6 }; crouch = 3; }
     else if (s === 'recover') { blade = 1.25; lean = 0.3; hand = { x: 10, y: 6 }; crouch = 4; }
     else if (s === 'stagger' || s === 'broken') { blade = 1.6; lean = 0.6; hand = { x: 6, y: 10 }; crouch = s === 'broken' ? 12 : 8; }
+    this.poseFor(s, t, (b, l, hx, hy, cr) => { blade = b; lean = l; hand = { x: hx, y: hy }; crouch = cr; });
 
     ctx.save();
     ctx.translate(fx, fy);
-    ctx.scale(this.facing, 1);
+    ctx.scale(this.facing * this.bodyScale, this.bodyScale);
     const walk = Math.abs(this.vx) > 12 ? Math.sin(w.frame * 0.22) : 0;
     const hip = { x: 0, y: -19 + crouch };
     // hakama: wide trouser legs as tapered blocks
@@ -228,27 +245,29 @@ export class Ronin extends Enemy {
     // sheath at the hip
     stroke(ctx, [{ x: -2, y: -2 }, { x: -13, y: 4 }, { x: -20, y: 9 }], 2.4, 2, c('#3a1f18'), 303, 0.2, 0);
     // torso: haori with a pale collar and a red cord
-    poly(ctx, [{ x: -8, y: 2 }, { x: -6, y: -19 }, { x: 5, y: -20 }, { x: 9, y: 1 }, { x: 4, y: 5 }, { x: -3, y: 6 }], c('#1b1613'), 304, 0.4);
-    stroke(ctx, [{ x: -2, y: -19 }, { x: 2, y: -10 }, { x: 4, y: -2 }], 2.2, 1.4, c('#d9cfb8'), 305, 0.2, 0);
-    stroke(ctx, [{ x: -7, y: -1 }, { x: 8, y: -1 }], 1.6, 1.6, c('#b3281d'), 306, 0.2, 0);
+    poly(ctx, [{ x: -8, y: 2 }, { x: -6, y: -19 }, { x: 5, y: -20 }, { x: 9, y: 1 }, { x: 4, y: 5 }, { x: -3, y: 6 }], c(this.robe), 304, 0.4);
+    stroke(ctx, [{ x: -2, y: -19 }, { x: 2, y: -10 }, { x: 4, y: -2 }], 2.2, 1.4, c(this.collar), 305, 0.2, 0);
+    stroke(ctx, [{ x: -7, y: -1 }, { x: 8, y: -1 }], 1.6, 1.6, c(this.cord), 306, 0.2, 0);
     // head: topknot, a scarred brow, one ember eye
     blob(ctx, 2, -24, 5.2, 5.4, 0, c('#16120f'), 307);
     blob(ctx, -1, -30.5, 2.6, 1.8, -0.5, c('#16120f'), 308);
     stroke(ctx, [{ x: -2, y: -31 }, { x: -6, y: -33 }, { x: -9, y: -31.5 }], 1.6, 0.6, c('#16120f'), 309, 0.2, 0);
-    blob(ctx, 5.2, -24.5, 1.3, 0.9, 0, c(s === 'thrustW' || s === 'sweepW' ? '#ff3a24' : '#f0b04a'), 310, 0.1, 8);
+    blob(ctx, 5.2, -24.5, 1.3, 0.9, 0, c(s === 'thrustW' || s === 'sweepW' ? '#ff3a24' : this.eye), 310, 0.1, 8);
     // arms + katana (two-handed grip)
     const sh = { x: 3, y: -15 };
     const h = { x: sh.x + hand.x, y: sh.y + hand.y };
     limb(ctx, sh, h, 3, 2.4, c('#16120f'), 311);
     limb(ctx, { x: -2, y: -14 }, { x: h.x - 2, y: h.y + 1 }, 2.8, 2.2, c('#231c18'), 312);
     const d = vrot({ x: 1, y: 0 }, blade - lean);
-    const tip = { x: h.x + d.x * 34, y: h.y + d.y * 34 };
-    const mid = { x: h.x + d.x * 17 + -d.y * 1.2, y: h.y + d.y * 17 + d.x * 1.2 };
+    const L = this.bladeLen;
+    const tip = { x: h.x + d.x * L, y: h.y + d.y * L };
+    const mid = { x: h.x + d.x * L / 2 + -d.y * 1.2, y: h.y + d.y * L / 2 + d.x * 1.2 };
     stroke(ctx, [{ x: h.x - d.x * 6, y: h.y - d.y * 6 }, h], 2.6, 2.6, c('#3a1f18'), 313, 0.1, 0);
     stroke(ctx, [h, mid, tip], 2.6, 0.6, c('#16120f'), 314, 0.15, 0);
-    stroke(ctx, [h, mid, tip], 1.6, 0.3, c('#e9e3d3'), 315, 0.1, 0);
+    stroke(ctx, [h, mid, tip], 1.6, 0.3, c(this.bladeCol), 315, 0.1, 0);
     blob(ctx, h.x, h.y, 2, 2, 0, c('#c9a14a'), 316, 0.1, 8);
-    if (s === 'c1w' || s === 'c2w' || s === 'c3w' || s === 'cqw') this.drawCue(ctx, tip.x, tip.y);
+    if (this.cueStates.includes(s)) this.drawCue(ctx, tip.x, tip.y);
+    this.drawExtras(ctx, c, w);
     ctx.restore();
     ctx.restore();
   }

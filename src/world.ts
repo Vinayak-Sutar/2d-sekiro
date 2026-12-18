@@ -14,6 +14,7 @@ import { Player } from './player/player';
 import { Enemy } from './enemies/enemy';
 import { Projectile } from './enemies/projectile';
 import { JadeSentinel } from './enemies/jadeSentinel';
+import { Kagero } from './enemies/kagero';
 import { LevelDef, AreaDef } from './level/level01';
 import { Shrine } from './level/checkpoint';
 import { spawnEntity } from './level/spawner';
@@ -49,6 +50,9 @@ export class World {
   boss: JadeSentinel | null = null;
   bossActive = false;
   bossDefeated = false;
+  /** Kagerō, the dojo mini-boss (stays down once beaten). */
+  duel: Kagero | null = null;
+  duelDefeated = false;
   victoryT = 0;
 
   area: AreaDef | null = null;
@@ -71,10 +75,13 @@ export class World {
   private spawnEnemies() {
     this.enemies = [];
     this.boss = null;
+    this.duel = null;
     for (const s of this.level.entities) {
       if (s.type === 'sentinel' && this.bossDefeated) continue;
+      if (s.type === 'kagero' && this.duelDefeated) continue;
       const e = spawnEntity(s, this);
       if (e instanceof JadeSentinel) this.boss = e;
+      if (e instanceof Kagero) this.duel = e;
       this.enemies.push(e);
     }
   }
@@ -185,6 +192,13 @@ export class World {
       this.visited.add(a.title);
       if (a.title !== 'Mist Gate' || !this.boss) { this.card = { title: a.title, sub: a.sub }; this.areaTitleT = 1; }
     }
+  }
+
+  /** The boss whose bar is shown at the bottom of the screen, if any. */
+  get hudBoss(): (JadeSentinel | Kagero) | null {
+    if (this.bossActive && this.boss && !this.boss.dead) return this.boss;
+    if (this.duel && this.duel.engaged && !this.duel.dead) return this.duel;
+    return null;
   }
 
   get tint(): number {

@@ -100,11 +100,29 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
 | Husk | Shrine / Barracks | Basic deflect; a quick counter-cut if it deflects you; perilous thrust (Mikiri) |
 | **Spearman** | Barracks | Reach: poke and a fast double poke; perilous lunge (Mikiri) and low reap (jump). Backs off when crowded |
 | **Ronin** | Barracks | The pure duel: guard stance, three-cut string with a **delayed third cut**, counter after deflecting you, perilous thrust and sweep. Deflecting the third cut staggers it |
+| **Kagerō, the Masterless Blade** | Sunken Dojo | Mini-boss duel: a Ronin who has mastered it (see below) |
 | Lantern Archer | Gallery | Deflect orbs back |
 | **Shadow** | Gallery | Shuriken fans (deflect them back); smoke-vanish → reappears **behind** you to stab; flees after. Fragile |
 | **Oni Monk** | Shield Gate | Super armour; club string → delayed overhead crash (deflect = reel); perilous grab and ground-wave stomp. Win by deflecting |
 | Shield Brute | Shield Gate | Shield blocks cost it posture; perilous charge-grab |
 | Jade Sentinel | Mist Gate | Boss: guards and deflects spam; posture bar on the HUD; two Deathblow marks |
+
+### Kagerō (mini-boss, `src/enemies/kagero.ts`)
+Kagerō is built on the Ronin, so the rhythm you learned in the Barracks is the base of this fight.
+- **Stats:** 240 vitality (Ronin 150) and 230 posture (Ronin 100). He keeps his vitality resistance while staggered, so posture is the way to win, and running his vitality to zero opens a Deathblow instead of killing him.
+- **Two Deathblow marks.** The first drops him to one knee, and he rises in phase 2 with a burning blade.
+- **Moves:**
+  - **The three-cut string**, with the delayed third cut.
+  - **The long string:** the same three cuts, then a rising fourth and a coiled, heavy fifth that is sometimes delayed. Deflecting the *last* cut of either string staggers him.
+  - **Feint:** he coils as if for the first cut, then hops back into a 危 thrust (Mikiri).
+  - **Iai flash-step:** he sheathes his sword, a glint shows at the hilt, then one draw cut crosses the room. A deflect takes a big chunk of posture and staggers him.
+  - **危 thrust and 危 sweep.**
+- **Phase 2:**
+  - every windup is 15% faster;
+  - a 危 thrust can break off the middle of a string;
+  - a rising cut follows the sweep to catch a jump, so deflect it in the air.
+- **Mikiri and jump-kicks** take only 60% of their usual posture share from him (`answerPostureMult`).
+- **Fight length** in a simulated duel: flawless deflects take about 30 s; 70% deflects take about 60 s and lose roughly three health bars.
 
 The Character Lab (`lab.html`) has a **Dojo** row that spawns any foe next to Sen, plus an Invincible toggle.
 
@@ -194,6 +212,7 @@ All sound is synthesized with WebAudio in `src/core/audio.ts`; there are no audi
 1. **Shrine Steps:** a checkpoint and a training post to practise parries.
 2. **Hollow Chimney:** a wall-climb shaft.
 3. **Husk Barracks:** Husk soldiers with glint slashes and red thrusts.
+   - **Sunken Dojo:** at the end of the Barracks a 3-wide shaft drops into Kagerō's duelling floor. It's the only way on, and you leave by wall-kicking back up the same shaft. He stays down once beaten, and beating him fully heals you.
 4. **Lantern Gallery:** archers whose orbs you send back with a perfect parry.
 5. **Bronze Thorns:** a spike pit you cross by bouncing off hanging lanterns.
    - **Learn it safely:** the first lantern hangs over solid floor. The four over the pit hang at the same height, 3.75 tiles apart, which matches the length of one bounce at run speed.

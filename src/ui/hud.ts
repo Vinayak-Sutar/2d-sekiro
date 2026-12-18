@@ -74,7 +74,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
 
   // skill list (bottom-left)
   const rows: [SkillInput, string][] = [['down', '{ripple}'], ['side', '{bolt}'], ['up', '{fang}'], ['heal', 'hold {heal}']];
-  const listLift = w.bossActive && w.boss && !w.boss.dead ? 34 : 0; // stay clear of the boss bar
+  const listLift = w.hudBoss ? 34 : 0; // stay clear of the boss bar
   rows.forEach(([inp, keys], i) => {
     if (input.lastDevice === 'touch') return; // the touch buttons already show skills and costs
     const def = skillFor(inp);
@@ -96,17 +96,17 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
   }
 
   // boss bar
-  const b = w.boss;
-  if (w.bossActive && b && !b.dead) {
+  const b = w.hudBoss;
+  if (b) {
     const W2 = Math.min(320, viewW - 80), x = (viewW - W2) / 2, y = viewH - 26;
     ctx.font = `italic 9px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f1e4c2';
     ctx.strokeStyle = '#16120f'; ctx.lineWidth = 3;
-    ctx.strokeText('Jade Sentinel', viewW / 2, y - 8);
-    ctx.fillText('Jade Sentinel', viewW / 2, y - 8);
+    ctx.strokeText(b.name, viewW / 2, y - 8);
+    ctx.fillText(b.name, viewW / 2, y - 8);
     brushBar(ctx, x - 2, y - 2, W2 + 4, 9, '#16120f');
-    brushBar(ctx, x, y, W2 * clamp(b.hp / b.maxHp, 0, 1), 5, b.phase === 2 ? '#d0482f' : '#5fae95');
+    brushBar(ctx, x, y, W2 * clamp(b.hp / b.maxHp, 0, 1), 5, b.phase === 2 ? '#d0482f' : b === w.boss ? '#5fae95' : '#c9a14a');
     // deathblow marks (lives) left of the name
     for (let i = 0; i < 2; i++) {
       const mx = x + 6 + i * 10, my = y - 11;

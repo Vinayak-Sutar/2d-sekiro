@@ -1,7 +1,7 @@
 import { Rect, Vec } from '../core/math';
 import { TileMap, TILE } from '../physics/tilemap';
 
-export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni';
+export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero';
 export interface EntitySpawn { type: SpawnType; x: number; y: number }
 export interface SignDef { x: number; y: number; text: string }
 export interface AreaDef { rect: Rect; title: string; sub: string; tint: number }
@@ -63,6 +63,12 @@ export function buildLevel01(): LevelDef {
   fill(74, 6, 78, 6, '=');
   fill(87, 6, 91, 6, '=');
 
+  // ── Sunken Dojo: Kagerō's duelling floor, carved under the Barracks (floor row 20).
+  // The way in and out is one 3-wide wall-kick shaft at x101-103: drop in, win, kick back up.
+  fill(78, 12, 99, 19, '.');            // the duelling floor
+  fill(101, 10, 103, 19, '.');          // the shaft (x100 stays as its left wall down to row 16)
+  fill(100, 17, 100, 19, '.');          // the low doorway from the shaft into the dojo
+
   // ── Lantern Gallery
   fill(106, 8, 109, 9);
   fill(116, 6, 119, 6, '=');
@@ -90,7 +96,8 @@ export function buildLevel01(): LevelDef {
       { type: 'husk', x: tx(50), y: ty(30) },
       { type: 'husk', x: tx(75), y: ty(10) },
       { type: 'spear', x: tx(85), y: ty(10) },
-      { type: 'ronin', x: tx(96), y: ty(10) },
+      { type: 'ronin', x: tx(94), y: ty(10) },
+      { type: 'kagero', x: tx(84), y: ty(20) },
       { type: 'archer', x: tx(113), y: 150 },
       { type: 'shadow', x: tx(114), y: ty(10) },
       { type: 'archer', x: tx(121), y: 128 },
@@ -115,13 +122,16 @@ export function buildLevel01(): LevelDef {
       { x: tx(51.5), y: ty(27.2), text: 'Cling to a wall, {jump} to kick to the other  ·  zig-zag up' },
       { x: tx(70), y: ty(7), text: '{ripple} Ripple  ·  {bolt} Bolt  ·  {fang} Fang  ·  hold {heal} heal' },
       { x: tx(70), y: ty(4.2), text: 'After a Deflect, {attack} = Counter Strike  ·  mashing {parry} shrinks the window' },
-      { x: tx(102), y: ty(7), text: 'Perfect-parry lantern fire to send it back' },
+      { x: tx(97), y: ty(7.6), text: 'Below: a masterless blade waits. Learn his rhythm' },
+      { x: tx(107.5), y: ty(5.6), text: 'Perfect-parry lantern fire to send it back' },
+      { x: tx(102), y: ty(16.6), text: 'To leave: kick up the shaft' },
       { x: tx(124), y: ty(6.4), text: 'Jump above a lantern, then {attack} to bounce off it' },
       { x: tx(149), y: ty(6.6), text: 'Hitting the Oni does not make it flinch. Deflect its club; jump its stomp; never let it grab you' },
       { x: tx(165), y: ty(7), text: 'Below: the Mist Gate and its Warden' },
     ],
     rooms: [
       R(55, 0, 7, 31),       // chimney (checked first)
+      R(77, 10, 28, 11),     // sunken dojo (below the barracks floor)
       R(0, 18, 63, 14),      // shrine steps
       R(166, 15, 40, 17),    // arena
       R(55, 0, 122, 14),     // upper halls
@@ -129,6 +139,7 @@ export function buildLevel01(): LevelDef {
     areas: [
       { rect: R(0, 18, 55, 14), title: 'Shrine Steps', sub: 'Mist Temple Ascent', tint: -0.4 },
       { rect: R(55, 0, 7, 31), title: 'Hollow Chimney', sub: 'climb, little monkey', tint: -0.5 },
+      { rect: R(77, 11, 28, 10), title: 'Sunken Dojo', sub: 'where a masterless blade waits', tint: 0.25 },
       { rect: R(62, 0, 38, 12), title: 'Husk Barracks', sub: '', tint: -0.1 },
       { rect: R(100, 0, 28, 12), title: 'Lantern Gallery', sub: '', tint: 0.05 },
       { rect: R(128, 0, 20, 12), title: 'Bronze Thorns', sub: '', tint: 0 },
