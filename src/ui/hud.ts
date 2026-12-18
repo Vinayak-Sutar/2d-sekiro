@@ -23,15 +23,20 @@ function brushBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
 export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, viewH: number) {
   const p = w.player;
 
-  // medallion: tiny monkey face
+  // medallion: Sen's hooded, masked face with the ember slit
   ctx.fillStyle = '#16120f';
   ctx.beginPath(); ctx.arc(22, 24, 12, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.arc(22, 24, 10.5, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#efe2c4';
-  ctx.beginPath(); ctx.ellipse(23.5, 25.5, 5, 5.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#16120f';
-  ctx.beginPath(); ctx.ellipse(25, 24, 1.2, 1.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(22, 24, 9.6, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = '#2b2326';                       // hood
+  ctx.beginPath(); ctx.ellipse(22, 24, 7, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a1d14';                       // mask over nose and mouth
+  ctx.beginPath(); ctx.ellipse(22, 30.5, 7.2, 5, 0, Math.PI, Math.PI * 2, true); ctx.fill();
+  ctx.fillStyle = '#ffb04a';                       // the ember slit
+  ctx.beginPath(); ctx.moveTo(16.5, 24.2); ctx.quadraticCurveTo(22, 21.4, 27.8, 22.6); ctx.quadraticCurveTo(22, 24.6, 16.5, 24.2); ctx.fill();
+  ctx.restore();
   ctx.fillStyle = '#c2352b';
   ctx.fillRect(14, 33, 16, 2.5);
 

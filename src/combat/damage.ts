@@ -5,7 +5,7 @@ import { input } from '../core/input';
 import { Hitbox } from './hitbox';
 import { perfectParry, blockHit } from './parry';
 import { CustomFx, HitSpark, TextPop } from '../render/fx';
-import { CREAM, GOLD, INK, VERMILION } from '../render/particles';
+import { BLOOD_BRIGHT, CREAM, GOLD, INK, VERMILION } from '../render/particles';
 import type { World } from '../world';
 import type { Enemy } from '../enemies/enemy';
 
@@ -47,23 +47,44 @@ export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
     w.time.stop(hb.hitstop);
     w.camera.addTrauma(hb.shake);
     const hx = c.x - dir * 4 + rand(-3, 3), hy = c.y + rand(-6, 6);
-    w.particles.ink(hx, hy, dir, -0.25, heavy ? 16 : 9, INK, heavy ? 360 : 260);
-    w.particles.ink(hx, hy, dir, -0.4, heavy ? 6 : 3, VERMILION, 240);
+    const ang = rand(-0.6, 0.6) + (hb.kind === 'pogo' ? Math.PI / 2 : 0);
+    if (e.bleeds) {
+      // blood follows the blade: flung along the cut's direction and away from Sen
+      const sdx = dir * 0.9 + Math.cos(ang) * 0.3, sdy = -0.35 + Math.sin(ang) * 0.4;
+      w.particles.blood(hx, hy, sdx, sdy, heavy ? 26 : 14, heavy ? 1.2 : 0.95);
+      w.particles.ink(hx, hy, dir, -0.25, heavy ? 8 : 4, INK, heavy ? 320 : 240);
+    } else {
+      w.particles.ink(hx, hy, dir, -0.25, heavy ? 16 : 9, INK, heavy ? 360 : 260);
+      w.particles.ink(hx, hy, dir, -0.4, heavy ? 6 : 3, VERMILION, 240);
+    }
     w.particles.sparks(hx, hy, heavy ? 10 : 5, CREAM, dir > 0 ? 0 : Math.PI, 1.4, 360);
     w.fx.push(new HitSpark(hx, hy, heavy ? 24 : 16, 0.14, CREAM));
-    // a quick white "cut" line across the target
-    const ang = rand(-0.6, 0.6) + (hb.kind === 'pogo' ? Math.PI / 2 : 0);
-    w.fx.push(new CustomFx(0.12, (ctx, k) => {
+    // a quick white "cut" line across the target, with a red wound line left behind it
+    w.fx.push(new CustomFx(heavy ? 0.3 : 0.22, (ctx, k) => {
       const L = (heavy ? 34 : 24) * (1 - k * 0.3);
-      ctx.strokeStyle = CREAM;
-      ctx.lineWidth = (heavy ? 3.2 : 2.2) * (1 - k);
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(hx - Math.cos(ang) * L, hy - Math.sin(ang) * L);
-      ctx.lineTo(hx + Math.cos(ang) * L, hy + Math.sin(ang) * L);
-      ctx.stroke();
+      if (e.bleeds) {
+        ctx.strokeStyle = BLOOD_BRIGHT;
+        ctx.globalAlpha = 1 - k;
+        ctx.lineWidth = (heavy ? 2.6 : 1.8);
+        ctx.beginPath();
+        ctx.moveTo(hx - Math.cos(ang) * L * 0.8, hy - Math.sin(ang) * L * 0.8 + 1);
+        ctx.lineTo(hx + Math.cos(ang) * L * 0.8, hy + Math.sin(ang) * L * 0.8 + 1);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      const kk = Math.min(1, k * 2.2);
+      if (kk < 1) {
+        ctx.strokeStyle = CREAM;
+        ctx.lineWidth = (heavy ? 3.2 : 2.2) * (1 - kk);
+        ctx.beginPath();
+        ctx.moveTo(hx - Math.cos(ang) * L, hy - Math.sin(ang) * L);
+        ctx.lineTo(hx + Math.cos(ang) * L, hy + Math.sin(ang) * L);
+        ctx.stroke();
+      }
     }));
-    sfx.play(heavy ? 'heavyHit' : 'hit');
+    if (e.bleeds) sfx.play(heavy ? 'heavyHit' : 'hit');
+    else { sfx.play('clang', 0.5); sfx.play(heavy ? 'slam' : 'land', heavy ? 0.5 : 1.4); }
     p.gainQi(hb.qi >= 0 ? hb.qi : T.qiPerHit);
     input.rumble(heavy ? 110 : 50, heavy ? 0.5 : 0.25, heavy ? 0.6 : 0.15);
     // Hollow-Knight-style recoil keeps Sen from sliding into the target

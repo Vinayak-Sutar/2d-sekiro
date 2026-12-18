@@ -80,6 +80,8 @@ export abstract class Enemy implements Body {
   /** Raise the 危 / posture marks above tall heads and hats. */
   markLift = 0;
   name = 'Enemy';
+  /** Flesh and blood (false for constructs: posts, lanterns, the bronze Sentinel). */
+  bleeds = true;
   qiDrop = 0.5;
   readonly spawnX: number;
   readonly spawnY: number;
@@ -335,10 +337,18 @@ export abstract class Enemy implements Body {
     this.dead = true;
     this.deathT = 0;
     this.hp = 0;
-    sfx.play('enemyDie');
     const c = this.center();
-    w.particles.ink(c.x, c.y, 0, -1, 26, INK, 320);
-    w.particles.ink(c.x, c.y, 0, -1, 10, VERMILION, 260);
+    if (this.bleeds) {
+      sfx.play('kill');
+      const dx = Math.sign(c.x - w.player.cx) || 1;
+      w.particles.blood(c.x, c.y - 4, dx, -0.8, 34, 1.15);
+      w.particles.blood(c.x, c.y, -dx * 0.3, -1, 14, 0.8);
+      w.particles.ink(c.x, c.y, 0, -1, 16, INK, 300);
+    } else {
+      sfx.play('enemyDie');
+      w.particles.ink(c.x, c.y, 0, -1, 26, INK, 320);
+      w.particles.ink(c.x, c.y, 0, -1, 10, VERMILION, 260);
+    }
     w.fx.push(new Ring(c.x, c.y, 6, 60, 0.4, '#16120f', 4));
     w.camera.addTrauma(0.25);
     if (this.qiDrop > 0) {

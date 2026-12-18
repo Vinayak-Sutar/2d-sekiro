@@ -32,6 +32,8 @@ type Btn = {
   /** left-side buttons anchor to the bottom-left corner instead */
   left?: boolean;
   slot?: 'side' | 'down' | 'up' | 'heal';
+  /** only shown (and pressable) while it means something: the hook, when a ring is in reach */
+  contextual?: boolean;
   x: number; y: number; r: number;
   pointer: number | null;
   flash: number;
@@ -47,6 +49,8 @@ const BTNS: Omit<Btn, 'x' | 'y' | 'r' | 'pointer' | 'flash'>[] = [
   { id: 'ripple', action: 'ripple', kanji: '震', label: 'RIPPLE', ux: -1.72, uy: -3.62, ur: 0.38, slot: 'down' },
   { id: 'bolt', action: 'bolt', kanji: '焔', label: 'BOLT', ux: -2.95, uy: -3.22, ur: 0.38, slot: 'side' },
   { id: 'heal', action: 'heal', kanji: '息', label: 'HEAL', ux: 0.85, uy: -3.4, ur: 0.4, left: true, slot: 'heal' },
+  // appears left of Jump when a hook ring is in reach: jump → hook is a thumb slide
+  { id: 'hook', action: 'hook', kanji: '鉤', label: 'HOOK', ux: -3.55, uy: -1.5, ur: 0.46, contextual: true },
 ];
 
 type Settings = { size: number; opacity: number };
@@ -63,6 +67,8 @@ export class TouchControls {
   private probe: HTMLDivElement;
   /** Shown while touch is the device in use. */
   private visible = false;
+  private hookOn = false;
+  private hookFade = 0;
   private fade = 0;
   private settings: Settings = { size: 1, opacity: 0.6 };
   private pauseBtns: { id: string; label: string; x: number; y: number; w: number; h: number }[] = [];
@@ -154,6 +160,7 @@ export class TouchControls {
   private hit(x: number, y: number, slop = 1.22): Btn | null {
     let best: Btn | null = null, bd = Infinity;
     for (const b of this.btns) {
+      if (b.contextual && !this.hookOn) continue;
       const d = Math.hypot(x - b.x, y - b.y) / b.r;
       if (d < slop && d < bd) { bd = d; best = b; }
     }
@@ -164,7 +171,7 @@ export class TouchControls {
     b.pointer = id;
     b.flash = 1;
     input.setTouch(b.action, true);
-    if (navigator.vibrate) navigator.vibrate(8);
+    if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(8);
   }
   private release(b: Btn) {
     b.pointer = null;
@@ -279,7 +286,7 @@ export class TouchControls {
       if (b.id === 'fs') this.enterFullscreen();
       this.save();
       this.layout();
-      if (navigator.vibrate) navigator.vibrate(8);
+      if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(8);
     }
   }
 
@@ -302,7 +309,12 @@ export class TouchControls {
     if (mode === 'pause') { this.drawPauseMenu(); ctx.restore(); return; }
     const w = this.getWorld();
     this.drawStick();
-    for (const b of this.btns) this.drawBtn(b, w);
+    this.hookOn = !!w.player.hookTarget || w.player.state === 'grapple';
+    this.hookFade += ((this.hookOn ? 1 : 0) - this.hookFade) * 0.25;
+    for (const b of this.btns) {
+      if (b.contextual && this.hookFade < 0.02) continue;
+      this.drawBtn(b, w);
+    }
     ctx.restore();
   }
 
@@ -447,6 +459,8 @@ export class TouchControls {
         return none;
       case 'parry':
         return { ...none, ring: p.posture / T.senPostureMax };
+      case 'hook':
+        return p.hookTarget ? { color: '#e8b04a', pulse: true, dim: false } : none;
       default: {
         const def = b.slot ? skillFor(b.slot) : null;
         const cost = def?.cost ?? 0;
@@ -457,13 +471,14 @@ export class TouchControls {
 
   private drawBtn(b: Btn, w: World) {
     const ctx = this.ctx;
+    const FADE = this.fade * (b.contextual ? this.hookFade : 1);
     const held = b.pointer !== null;
     const c = this.cue(b, w);
     b.flash = Math.max(0, b.flash - 0.08);
     const pulse = c.pulse ? 0.5 + 0.5 * Math.sin(this.t * 12) : 0;
     const r = b.r * (held ? 0.93 : 1);
     const base = this.settings.opacity * (c.dim ? 0.5 : 1);
-    ctx.globalAlpha = this.fade * Math.min(1, base + (c.pulse ? 0.3 : 0));
+    ctx.globalAlpha = FADE * Math.min(1, base + (c.pulse ? 0.3 : 0));
     // body
     ctx.fillStyle = held ? 'rgba(241,228,194,0.42)' : 'rgba(14,12,11,0.45)';
     ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.fill();
@@ -474,10 +489,10 @@ export class TouchControls {
     ctx.lineWidth = (c.color ? 2 : 1.2);
     ctx.beginPath(); ctx.arc(b.x, b.y, r, Math.PI * 0.8, Math.PI * 1.02); ctx.stroke();
     if (c.pulse) {
-      ctx.globalAlpha = this.fade * (0.5 - pulse * 0.4);
+      ctx.globalAlpha = FADE * (0.5 - pulse * 0.4);
       ctx.strokeStyle = c.color; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(b.x, b.y, r * (1.12 + pulse * 0.18), 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = this.fade * Math.min(1, base + 0.3);
+      ctx.globalAlpha = FADE * Math.min(1, base + 0.3);
     }
     // meter ring: Sen's posture around Deflect, cooldown around Dash
     if (c.ring !== undefined && c.ring > 0.01) {
@@ -488,10 +503,10 @@ export class TouchControls {
     }
     // press flash
     if (b.flash > 0) {
-      ctx.globalAlpha = this.fade * b.flash * 0.5;
+      ctx.globalAlpha = FADE * b.flash * 0.5;
       ctx.fillStyle = '#fff6e0';
       ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = this.fade * Math.min(1, base + (c.pulse ? 0.3 : 0));
+      ctx.globalAlpha = FADE * Math.min(1, base + (c.pulse ? 0.3 : 0));
     }
     // kanji + label
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -516,6 +531,6 @@ export class TouchControls {
         ctx.beginPath(); ctx.arc(px, py, 2.4, 0, Math.PI * 2); ctx.fill();
       }
     }
-    ctx.globalAlpha = this.fade;
+    ctx.globalAlpha = FADE;
   }
 }

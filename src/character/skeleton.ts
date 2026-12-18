@@ -24,13 +24,13 @@ export interface Pose {
   tailUp: number;   // 0 streaming back .. 1 curled high
 }
 
-/** Ready stance: a low, coiled monkey crouch, blade held low and forward. */
+/** Ready stance: side-on and coiled, the blade trailing low behind, the free hand open in front. */
 export const IDLE: Pose = {
-  lean: 0.24, chest: 0.2, head: -0.32,
-  armF: 0.5, elbF: 0.75, armB: 0.22, elbB: 0.35,
-  legF: 0.45, kneeF: 0.9, legB: -0.28, kneeB: 0.62,
+  lean: 0.14, chest: 0.12, head: -0.12,
+  armF: 0.15, elbF: 0.45, armB: 0.55, elbB: 1.45,
+  legF: 0.5, kneeF: 0.8, legB: -0.42, kneeB: 0.55,
   footF: 0, footB: 0,
-  sword: 0.32, rot: 0, lift: 0, bob: 0, eye: 0, ground: true, tailUp: 0.55,
+  sword: 2.55, rot: 0, lift: 0, bob: 0, eye: 0, ground: true, tailUp: 0,
 };
 
 export const pose = (o: Partial<Pose>): Pose => ({ ...IDLE, ...o });
@@ -86,10 +86,11 @@ export interface Joints {
   rot: number;
 }
 
+/** Human shinobi proportions: long legs, a compact torso and a small head (about 1 : 6.5). */
 export const DIM = {
-  THIGH: 7.9, SHIN: 8.4, FOOT: 4.6, ANKLE: 1.25,
-  SPINE_LOW: 5, SPINE_UP: 5.6, NECK: 1.8, HEAD_OFF: 5.4,
-  UARM: 8.2, FARM: 7.6, BLADE: 25,
+  THIGH: 9.0, SHIN: 9.2, FOOT: 4.3, ANKLE: 1.1,
+  SPINE_LOW: 4.8, SPINE_UP: 6.4, NECK: 1.7, HEAD_OFF: 3.9,
+  UARM: 7.4, FARM: 7.0, BLADE: 27,
 };
 export const BLADE = DIM.BLADE;
 
@@ -131,8 +132,8 @@ export function solve(p: Pose): Joints {
   const headRot = (p.lean + p.chest) * 0.55 + p.head;
   const head = vadd(vadd(neck, vmul(upv(headRot), DIM.HEAD_OFF)), vmul(fUp, 0.9));
 
-  const shF = vadd(vadd(chest, vmul(fUp, 0.6)), vmul(uUp, -1.2));
-  const shB = vadd(vadd(chest, vmul(fUp, -1.6)), vmul(uUp, -0.8));
+  const shF = vadd(vadd(chest, vmul(fUp, 0.4)), vmul(uUp, -0.6));
+  const shB = vadd(vadd(chest, vmul(fUp, -1.2)), vmul(uUp, -0.4));
   const elF = vadd(shF, vmul(dn(p.armF), DIM.UARM));
   const haF = vadd(elF, vmul(dn(p.armF + p.elbF), DIM.FARM));
   const elB = vadd(shB, vmul(dn(p.armB), DIM.UARM));
@@ -145,12 +146,13 @@ export function solve(p: Pose): Joints {
 
   const tailBase = vadd(vadd(hip, vmul(fLow, -3.6)), vmul(uLow, 0.6));
   // cape hangs from across the shoulders: inner edge on the shoulder hump, outer edge just behind it
-  const capeTop = vadd(vadd(chest, vmul(fUp, -3.6)), vmul(uUp, 0.9));
-  const capeLow = vadd(vadd(chest, vmul(fUp, -5.8)), vmul(uUp, 0.4));
+  // the scarf's long end hangs from the back of the neck wrap
+  const capeTop = vadd(vadd(neck, vmul(fUp, -1.4)), vmul(uUp, -0.4));
+  const capeLow = vadd(vadd(neck, vmul(fUp, -2.6)), vmul(uUp, -1.6));
   const sashBase = vadd(vadd(hip, vmul(fLow, -3.2)), vmul(uLow, 2.6));
   const hr = headRot;
-  const tieBase = vadd(head, vrot({ x: -5.3, y: -2.0 }, hr));
-  const knot = vadd(head, vrot({ x: -2.2, y: -5.4 }, hr));
+  const tieBase = vadd(head, vrot({ x: -4.4, y: -1.6 }, hr)); // hood tails
+  const knot = vadd(head, vrot({ x: -2.0, y: -4.2 }, hr));
 
   const j: Joints = {
     hip, spine, chest, neck, head, headRot, fLow, fUp, uLow, uUp,

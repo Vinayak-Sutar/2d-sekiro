@@ -8,10 +8,10 @@
 export type Action =
   | 'left' | 'right' | 'up' | 'down'
   | 'jump' | 'attack' | 'parry' | 'dash' | 'skill' | 'heal'
-  | 'ripple' | 'bolt' | 'fang'
+  | 'ripple' | 'bolt' | 'fang' | 'hook'
   | 'pause' | 'debug';
 
-export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'bolt', 'fang', 'pause', 'debug'];
+export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'bolt', 'fang', 'hook', 'pause', 'debug'];
 export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 const KEYMAP: Record<string, Action> = {
@@ -25,6 +25,7 @@ const KEYMAP: Record<string, Action> = {
   ShiftLeft: 'dash', ShiftRight: 'dash', Semicolon: 'dash', KeyV: 'dash',
   // one key per skill (left hand stays on WASD, right hand on the mouse)
   KeyQ: 'bolt', KeyE: 'ripple', KeyR: 'fang', KeyF: 'heal',
+  KeyG: 'hook', KeyO: 'hook',
   // legacy: skill button + direction
   KeyI: 'skill', KeyB: 'skill',
   KeyU: 'heal', KeyN: 'heal',
@@ -42,7 +43,8 @@ const PAD: Partial<Record<Action, number[]>> = {
   attack: [2],        // X / Square
   skill: [3],         // Y / Triangle
   heal: [4],          // LB / L1
-  parry: [5, 6],      // RB / R1, LT
+  parry: [5],         // RB / R1
+  hook: [6],          // LT / L2: the grappling hook
   debug: [8],         // Select / Share
   pause: [9],         // Start / Options
   up: [12], down: [13], left: [14], right: [15],
@@ -198,7 +200,7 @@ export class Input {
   rumble(ms: number, weak: number, strong: number) {
     // phones: a short buzz (Android; iOS Safari has no vibration API)
     if (this.lastDevice === 'touch') {
-      if (navigator.vibrate && Math.max(weak, strong) >= 0.3) navigator.vibrate(Math.min(70, Math.round(ms * 0.35)));
+      if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false && Math.max(weak, strong) >= 0.3) navigator.vibrate(Math.min(70, Math.round(ms * 0.35)));
       return;
     }
     const act = (this.pad as unknown as { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } } | null)?.vibrationActuator;

@@ -15,12 +15,13 @@ import { ATTACKS, AttackDef, attackPose } from './combat';
 import { Sen, SenFrame } from '../character/sen';
 import { IDLE, Joints, NUM_KEYS, Pose, lerpAngle, solve } from './monkeyRig';
 import { computePose } from './poses';
+import { Anchor, drawRope, findHookTarget } from './grapple';
 
 export const DT = 1 / 60;
 const anySkillBuffered = (f: number) =>
   input.buffered('skill', f) || input.buffered('ripple', f) || input.buffered('bolt', f) || input.buffered('fang', f);
 
-export type PState = 'normal' | 'dash' | 'attack' | 'parry' | 'skill' | 'hurt' | 'dead' | 'deathblow' | 'mikiri';
+export type PState = 'normal' | 'dash' | 'attack' | 'parry' | 'skill' | 'hurt' | 'dead' | 'deathblow' | 'mikiri' | 'grapple';
 
 const DEG = Math.PI / 180;
 
@@ -106,6 +107,15 @@ export class Player implements Body {
   debugPose: Pose | null = null;
   trail: { tip: Vec; base: Vec; life: number }[] = [];
 
+  // grappling hook
+  /** the hook point Sen would throw at this frame (drawn with a reticle) */
+  hookTarget: Anchor | null = null;
+  /** the current throw: which ring, whether the rope has bitten, and how long Sen has been blocked */
+  hook: { a: Anchor; zip: boolean; stuck: number } | null = null;
+  hookCD = 0;
+  /** the ring Sen was last flung from; skipped by targeting until Sen lands or clings */
+  lastRing: Anchor | null = null;
+
   // hazards / death
   lastSafe: Vec;
   hazardT = 0;
@@ -176,7 +186,13 @@ export class Player implements Body {
       return;
     }
 
+    if (this.hookCD > 0) this.hookCD--;
+    if (this.onGround || this.clinging) this.lastRing = null;
+    this.hookTarget = (this.state === 'normal' || this.state === 'dash' || this.state === 'attack') && !this.clinging
+      ? findHookTarget(w, this) : null;
+
     switch (this.state) {
+      case 'grapple': this.stGrapple(w); break;
       case 'normal': this.stNormal(w); break;
       case 'dash': this.stDash(w); break;
       case 'attack': this.stAttack(w); break;
@@ -421,6 +437,12 @@ export class Player implements Body {
       this.startDash(w);
       return true;
     }
+    // (a press during the short post-fling cooldown stays buffered and fires when it ends)
+    if (input.buffered('hook', 10) && this.hookCD <= 0) {
+      input.consume('hook');
+      if (this.hookTarget) { this.startHook(w, this.hookTarget); return true; }
+      this.fizzle(w, 'Nothing to hook');
+    }
     if (allowAttack && input.buffered('attack', T.attackBufferFrames)) {
       input.consume('attack');
       const counter = skillFor('counter');
@@ -460,6 +482,76 @@ export class Player implements Body {
       return true;
     }
     return false;
+  }
+
+  // ───────────────────────────────────────────── grappling hook
+  private startHook(w: World, a: Anchor) {
+    this.setState('grapple');
+    this.hook = { a, zip: false, stuck: 0 };
+    this.clinging = false;
+    this.facing = Math.sign(a.x - this.cx) || this.facing;
+    sfx.play('hookThrow');
+    sfx.play('cloth');
+  }
+
+  /** The ring's hang point: Sen arrives with the ring just above the hand. */
+  private hangPoint(a: Anchor): Vec { return { x: a.x - this.facing * 3, y: a.y + 24 }; }
+
+  private stGrapple(w: World) {
+    const h = this.hook!;
+    if (!h.zip) {
+      // the claw is in flight: Sen checks momentum, hangs in the air a moment
+      this.vx *= 0.8;
+      if (!this.onGround) { this.vy = Math.min(this.vy, 90); this.applyGravity(0.3); }
+      this.physics(w);
+      if (this.t >= T.hookThrowFrames) {
+        h.zip = true;
+        this.onGround = false;
+        sfx.play('hookCatch');
+        sfx.play('hookZip');
+        w.particles.sparks(h.a.x, h.a.y, 7, GOLD, Math.PI / 2, 2.4, 200);
+        w.camera.kick(0.02);
+        input.rumble(40, 0.2, 0.3);
+      }
+      return;
+    }
+    const zt = this.t - T.hookThrowFrames;
+    const tgt = this.hangPoint(h.a);
+    const dx = tgt.x - this.cx, dy = tgt.y - this.cy, d = Math.hypot(dx, dy);
+    // jump lets go early, keeping the zip's momentum
+    if (zt > 3 && input.buffered('jump', 4)) {
+      input.consume('jump');
+      this.releaseHook(w, Math.min(this.vy * 0.4, -T.jumpVel * 0.85));
+      return;
+    }
+    if (d < 14 || zt > 55 || h.stuck >= 3) { this.releaseHook(w, -T.hookFlingVy); return; }
+    // reel in: accelerate along the rope, never overshoot the ring
+    const sp = Math.min(T.hookZipSpeed, 380 + zt * 150, d / DT);
+    this.vx = (dx / d) * sp;
+    this.vy = (dy / d) * sp;
+    const bx = this.x, by = this.y;
+    this.physics(w);
+    this.onGround = false;
+    h.stuck = Math.hypot(this.x - bx, this.y - by) < 0.6 ? h.stuck + 1 : 0;
+    if (zt % 3 === 0) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#3b302a', 0.16));
+  }
+
+  private releaseHook(w: World, vy: number) {
+    const dir = Math.sign(this.vx) || this.facing;
+    this.vy = vy;
+    this.vx = dir * Math.max(Math.abs(this.vx) * 0.5, T.hookFlingVx);
+    this.lastRing = this.hook?.a ?? null;
+    this.hook = null;
+    this.hookCD = 5;
+    this.dashAvail = true;
+    this.risingUsed = false;
+    this.jumpCut = false;
+    this.airTop = this.y;
+    this.squash(0.8, 1.22);
+    this.setState('normal');
+    sfx.play('cloth');
+    sfx.play('jump', 0.7);
+    w.particles.dust(this.cx, this.cy, 3, 0, 'rgba(60,50,45,0.35)');
   }
 
   private fizzle(w: World, msg: string) {
@@ -849,8 +941,13 @@ export class Player implements Body {
       const cx = e.cx, cy = e.cy;
       w.fx.push(new Ring(cx, cy, 8, 90, 0.45, VERMILION, 5));
       w.fx.push(new Ring(cx, cy, 4, 56, 0.35, INK, 4));
-      w.particles.ink(cx, cy, this.facing, -0.3, 34, INK, 420);
-      w.particles.ink(cx, cy, this.facing, -0.3, 16, VERMILION, 360);
+      w.particles.ink(cx, cy, this.facing, -0.3, 22, INK, 420);
+      if (e.bleeds) {
+        // Sekiro's signature: the deathblow fountain
+        w.particles.blood(cx, cy, this.facing, -0.3, 40, 1.35);
+        w.particles.fountain(() => ({ x: e.cx - this.facing * 2, y: e.cy - 8 }), 0.75, -this.facing * 0.3, 4);
+        sfx.play('spurt');
+      } else w.particles.ink(cx, cy, this.facing, -0.3, 16, VERMILION, 360);
       w.fx.push(new TextPop(cx, e.y - 14, 'Deathblow', GOLD, 11, 1));
       e.deathblow(w);
       this.gainQi(1);
@@ -948,8 +1045,8 @@ export class Player implements Body {
     w.time.stop(T.hitstopHurt);
     w.camera.addTrauma(0.45);
     w.screenFlash('#7a1f18', 0.32);
-    w.particles.ink(this.cx, this.cy, dir, -0.4, 12, INK, 300);
-    w.particles.ink(this.cx, this.cy, dir, -0.4, 6, VERMILION, 260);
+    w.particles.ink(this.cx, this.cy, dir, -0.4, 10, INK, 300);
+    w.particles.blood(this.cx, this.cy - 4, dir, -0.5, 12, 0.85);
     sfx.play('hurt');
     input.rumble(220, 0.8, 0.9);
     if (this.hp <= 0) { this.hp = 0; this.die(w); return; }
@@ -1012,6 +1109,18 @@ export class Player implements Body {
     ctx.globalAlpha = a;
 
     const frame = this.senFrame(this.animClock / 60);
+    // the hook rope runs from the far (rope) hand, so it goes behind the body
+    if (this.state === 'grapple' && this.hook) {
+      const hand = this.toWorld(this.joints.haB);
+      hand.x += ix; hand.y += iy;
+      const a = this.hook.a;
+      const k = this.hook.zip ? 1 : Math.min(1, this.t / T.hookThrowFrames);
+      const e = 1 - (1 - k) * (1 - k);
+      const tip = { x: lerp(hand.x, a.x, e), y: lerp(hand.y, a.y, e) - Math.sin(e * Math.PI) * 10 };
+      ctx.save();
+      drawRope(ctx, hand, tip, this.hook.zip ? 0 : 1 - e * 0.7, this.animClock / 60);
+      ctx.restore();
+    }
     this.sen.draw(ctx, frame, ix, iy);
     if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) this.sen.draw(ctx, frame, ix, iy, '#fff3e0');
 

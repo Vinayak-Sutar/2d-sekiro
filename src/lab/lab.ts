@@ -108,9 +108,45 @@ const gallery: [string, Pose | (() => Pose) | null][] = [
 ];
 let galleryPick = 'Live';
 
+/**
+ * Contact sheet: every gallery pose (or the given ones) side by side, as an overlay. Tap it to close.
+ * Also reachable from the console as lab.sheet([...]) for checking new animation keys.
+ */
+async function contactSheet(list?: [string, Pose][]) {
+  const items = list ?? gallery.filter(([, p]) => p !== null).map(([n, p]) => [n, typeof p === 'function' ? p() : p] as [string, Pose]);
+  const prevZoom = world.camera.extraZoom;
+  world.camera.extraZoom = 2.2;
+  const cols = Math.min(6, items.length), rows = Math.ceil(items.length / cols);
+  const cw = 220, ch = 230;
+  const sheet = document.createElement('canvas');
+  sheet.width = cw * cols; sheet.height = ch * rows;
+  const sc = sheet.getContext('2d')!;
+  sc.fillStyle = '#e9dcc0'; sc.fillRect(0, 0, sheet.width, sheet.height);
+  for (let i = 0; i < items.length; i++) {
+    world.player.debugPose = items[i][1];
+    // settle the pose blend and the cloth, then draw (works in a background tab with no animation frames)
+    for (let k = 0; k < 40; k++) step();
+    render(1, 1 / 60);
+    await new Promise((r) => setTimeout(r, 0));
+    const s = canvas.width / canvas.clientWidth;
+    sc.drawImage(canvas, canvas.width / 2 - (cw * s) / 2, canvas.height / 2 - ch * s * 0.42, cw * s, ch * s, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch);
+    sc.fillStyle = '#16120f'; sc.font = 'italic 14px Georgia'; sc.fillText(items[i][0], (i % cols) * cw + 8, Math.floor(i / cols) * ch + 18);
+  }
+  world.player.debugPose = null;
+  world.camera.extraZoom = prevZoom;
+  document.getElementById('sheet')?.remove();
+  const img = new Image();
+  img.src = sheet.toDataURL('image/jpeg', 0.9);
+  img.id = 'sheet';
+  Object.assign(img.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', objectFit: 'contain', zIndex: '99', background: '#0e0c0b', cursor: 'pointer' });
+  img.onclick = () => img.remove();
+  document.body.appendChild(img);
+}
+(window as unknown as { lab: Record<string, unknown> }).lab.sheet = contactSheet;
+
 panel.append(
   el('h1', { textContent: 'Sen — Character Lab' }),
-  el('p', { textContent: 'Ink silhouette, spline cloth, physics tail. Play, or run the demo reel.' }),
+  el('p', { textContent: 'Sen, the Ember Shinobi: ink silhouette, spline cloth. Play, or run the demo reel.' }),
   el('h2', { textContent: 'Demo reel' }),
   group([['Play demo reel', () => { lab.reel ? stopReel() : startReel(); }, () => lab.reel]]),
   el('h2', { textContent: 'Dojo: spawn a foe' }),
@@ -136,6 +172,7 @@ panel.append(
     galleryPick = name;
     world.player.debugPose = p === null ? null : typeof p === 'function' ? p() : p;
   }, () => galleryPick === name] as [string, () => void, () => boolean])),
+  group([['Contact sheet', () => { void contactSheet(); }, () => false]]),
   el('h2', { textContent: 'View' }),
   slider('Zoom', 1, 6, 0.1, () => world.camera.extraZoom, (v) => { world.camera.extraZoom = v; }),
   group([
@@ -249,6 +286,9 @@ function render(alpha: number, realDt: number) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (lab.bg !== 'dark') paper.draw(ctx, W, H);
 }
+
+/** Test hook: advance the sim n frames and draw once (works in a background tab with no animation frames). */
+(window as unknown as { lab: Record<string, unknown> }).lab.tick = (n = 1) => { for (let i = 0; i < n; i++) step(); render(1, 1 / 60); };
 
 runLoop({
   timeScale: (realDt) => (lab.paused ? (lab.stepOnce ? 1 : 0) : world.time.update(realDt) * lab.speed),

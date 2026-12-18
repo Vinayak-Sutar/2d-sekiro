@@ -15,6 +15,7 @@ export class LanternArcher extends Enemy {
     this.deflectStagger = 30;
     this.gravity = false;
     this.name = 'Lantern Archer';
+    this.bleeds = false;
     this.poiseMax = 20;
     this.anchorY = y;
     this.qiDrop = 0.6;

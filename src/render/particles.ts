@@ -1,6 +1,6 @@
 import { rand, Vec, TAU } from '../core/math';
 
-export type PType = 'ink' | 'spark' | 'dust' | 'ember' | 'qi' | 'stone' | 'glow' | 'ash';
+export type PType = 'ink' | 'spark' | 'dust' | 'ember' | 'qi' | 'stone' | 'glow' | 'ash' | 'blood' | 'mist';
 
 interface P {
   type: PType;
@@ -11,16 +11,92 @@ interface P {
 }
 
 const MAX = 1600;
-const ADDITIVE: Record<PType, boolean> = { ink: false, spark: true, dust: false, ember: true, qi: true, stone: false, glow: true, ash: false };
+const ADDITIVE: Record<PType, boolean> = { ink: false, spark: true, dust: false, ember: true, qi: true, stone: false, glow: true, ash: false, blood: false, mist: false };
+
+/** A stain left where blood landed: an irregular blob that dries darker and fades. */
+interface Decal {
+  x: number; y: number; r: number; sx: number; sy: number; rot: number;
+  color: string; life: number; max: number;
+  dots: [number, number, number][]; // satellite droplets: dx, dy, r
+}
+const MAX_DECALS = 140;
+
+/** A source that keeps spraying for a while: the deathblow fountain. */
+interface Emitter { t: number; dur: number; at: () => Vec; dirX: number; rate: number }
 
 export const INK = '#16120f';
 export const VERMILION = '#c8372d';
 export const GOLD = '#e8b04a';
 export const CREAM = '#f3e7cc';
 export const JADE = '#5fae95';
+export const BLOOD = '#9e1c15';
+export const BLOOD_DARK = '#5c0e0a';
+export const BLOOD_BRIGHT = '#c4261b';
+const BLOOD_COLS = [BLOOD, BLOOD, BLOOD_DARK, BLOOD_BRIGHT];
 
 export class Particles {
   list: P[] = [];
+  decals: Decal[] = [];
+  emitters: Emitter[] = [];
+  /** Set by the world: lets blood find floors and walls to stain. */
+  solid: ((x: number, y: number) => boolean) | null = null;
+
+  /**
+   * Blood spray from a cut, flung along (dx, dy): a tight cone of fast fine droplets, a few heavy
+   * drops that arc and land, and a short mist puff. `power` scales count and speed.
+   */
+  blood(x: number, y: number, dx: number, dy: number, n: number, power = 1) {
+    const base = Math.atan2(dy, dx);
+    for (let i = 0; i < n; i++) {
+      const fine = i % 3 !== 0;
+      const a = base + rand(-0.55, 0.55) * (fine ? 0.7 : 1.2);
+      const s = (fine ? rand(240, 520) : rand(110, 300)) * power;
+      this.spawn({
+        type: 'blood', x: x + rand(-2, 2), y: y + rand(-2, 2), vx: Math.cos(a) * s, vy: Math.sin(a) * s - rand(20, 90),
+        life: rand(0.5, 1.1), size: fine ? rand(0.7, 1.4) : rand(1.6, 2.8),
+        color: BLOOD_COLS[(Math.random() * BLOOD_COLS.length) | 0], grav: 980, drag: fine ? 0.955 : 0.985,
+      });
+    }
+    for (let i = 0; i < Math.ceil(n / 6); i++) {
+      this.spawn({ type: 'mist', x: x + rand(-3, 3), y: y + rand(-3, 3), vx: Math.cos(base) * rand(40, 110) * power, vy: Math.sin(base) * rand(40, 110) - 20, life: rand(0.18, 0.32), size: rand(4, 8) * power, color: BLOOD, drag: 0.85 });
+    }
+  }
+
+  /** Keep spraying upward from a moving point for `dur` seconds: the deathblow fountain. */
+  fountain(at: () => Vec, dur: number, dirX = 0, rate = 3) {
+    this.emitters.push({ t: 0, dur, at, dirX, rate });
+  }
+
+  private stain(x: number, y: number, size: number, color: string, onFloor: boolean, onWall: boolean) {
+    if (this.decals.length >= MAX_DECALS) this.decals.shift();
+    const r = size * rand(0.8, 1.4);
+    const dots: [number, number, number][] = [];
+    const nd = (Math.random() * 3) | 0;
+    for (let i = 0; i < nd; i++) dots.push([rand(-r * 2.6, r * 2.6), onFloor ? rand(-0.4, 0.4) : rand(-r * 2, r * 3), r * rand(0.25, 0.5)]);
+    const life = rand(22, 30);
+    this.decals.push({
+      x, y, r, color, life, max: life, dots,
+      sx: onFloor ? rand(1.4, 2.2) : 1, sy: onFloor ? rand(0.35, 0.55) : onWall ? rand(1.4, 2.4) : 1,
+      rot: 0,
+    });
+  }
+
+  /** Stains go under characters, on top of the level. */
+  drawDecals(ctx: CanvasRenderingContext2D) {
+    for (const d of this.decals) {
+      const k = Math.min(1, d.life / 4);               // fade out in the last 4 s
+      const dry = 1 - d.life / d.max;
+      ctx.globalAlpha = k * (0.85 - dry * 0.25);
+      ctx.fillStyle = dry > 0.35 ? BLOOD_DARK : d.color;
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y, d.r * d.sx, d.r * d.sy, d.rot, 0, TAU);
+      for (const [ox, oy, r] of d.dots) { ctx.moveTo(d.x + ox + r, d.y + oy); ctx.arc(d.x + ox, d.y + oy, r, 0, TAU); }
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  clearDecals() { this.decals = []; this.emitters = []; }
 
   spawn(o: Partial<P> & { type: PType }) {
     if (this.list.length >= MAX) this.list.shift();
@@ -81,10 +157,38 @@ export class Particles {
   }
 
   update(dt: number) {
+    for (const e of this.emitters) {
+      e.t += dt;
+      const pos = e.at();
+      const fade = 1 - e.t / e.dur;
+      const n = Math.max(1, Math.round(e.rate * fade + Math.random()));
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + e.dirX * 0.35 + rand(-0.32, 0.32);
+        const s = rand(220, 500) * (0.45 + 0.55 * fade);
+        this.spawn({ type: 'blood', x: pos.x + rand(-2, 2), y: pos.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.7, 1.2), size: rand(0.8, 2.1), color: BLOOD_COLS[(Math.random() * BLOOD_COLS.length) | 0], grav: 980, drag: 0.975 });
+      }
+    }
+    this.emitters = this.emitters.filter((e) => e.t < e.dur);
+    for (const d of this.decals) d.life -= dt;
+    if (this.decals.length && this.decals[0].life <= 0) this.decals = this.decals.filter((d) => d.life > 0);
+
     const keep: P[] = [];
     for (const p of this.list) {
       p.life -= dt;
       if (p.life <= 0) continue;
+      if (p.type === 'blood' && this.solid) {
+        const nx = p.x + p.vx * dt, ny = p.y + (p.vy + p.grav * dt) * dt;
+        if (this.solid(nx, ny)) {
+          // which face did it hit? floor/ceiling if moving vertically into it, else a wall
+          const hitFloor = this.solid(p.x, ny);
+          const hitWall = !hitFloor && this.solid(nx, p.y);
+          let sx = p.x, sy = p.y;
+          if (hitFloor && p.vy > 0) { while (!this.solid(sx, sy + 1) && sy < ny + 2) sy += 1; }
+          else if (hitWall) { const st = Math.sign(p.vx); while (!this.solid(sx + st, sy) && Math.abs(sx - p.x) < 8) sx += st; }
+          if (p.size > 1.7 ? Math.random() < 0.45 : Math.random() < 0.05) this.stain(sx, sy, p.size * 0.8, p.color, hitFloor && p.vy > 0, hitWall);
+          continue;
+        }
+      }
       if (p.target) {
         const t = p.target();
         const k = 1 - p.life / p.max;
@@ -156,6 +260,27 @@ export class Particles {
         case 'ash': {
           ctx.fillStyle = p.color;
           ctx.fillRect(p.x, p.y, p.size, p.size);
+          break;
+        }
+        case 'blood': {
+          // a streak along its motion, thicker at the head: reads as flung liquid, not dots
+          ctx.globalAlpha = Math.min(1, k * 3);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = p.size;
+          ctx.lineCap = 'round';
+          const sl = Math.min(0.022, 6 / Math.max(1, Math.hypot(p.vx, p.vy)) + 0.008);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * sl, p.y - p.vy * sl);
+          ctx.stroke();
+          break;
+        }
+        case 'mist': {
+          ctx.globalAlpha = k * 0.35;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (1.8 - k * 0.8), 0, TAU);
+          ctx.fill();
           break;
         }
       }

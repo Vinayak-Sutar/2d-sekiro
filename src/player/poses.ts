@@ -1,5 +1,5 @@
 import { T } from '../tuning';
-import { clamp, easeInOut, easeOutCubic } from '../core/math';
+import { clamp, easeInOut, easeOutCubic, lerp } from '../core/math';
 import { IDLE, Pose, mixPose, pose, track } from './monkeyRig';
 import { attackPose } from './combat';
 import type { Player } from './player';
@@ -14,53 +14,53 @@ import type { Player } from './player';
 const snap = (t: number, fps: number, raw: boolean) => (raw || fps >= 60 ? t : Math.floor(t / (60 / fps)) * (60 / fps));
 
 // ── airborne
-/** take-off: body stretched long, legs trailing, free hand reaching up */
+/** take-off: one long line from the toe to the reaching hand, blade trailing */
 export const JUMP = pose({
-  ground: false, lean: 0.12, chest: 0.05, head: -0.2,
-  legF: 0.55, kneeF: 0.7, footF: 0.9, legB: -0.45, kneeB: 0.35, footB: 1.1,
-  armF: -0.55, elbF: 0.35, sword: 2.55, armB: -2.6, elbB: 0.25, tailUp: 0.9,
+  ground: false, lean: 0.1, chest: 0.0, head: -0.15,
+  legF: 0.75, kneeF: 1.1, footF: 0.7, legB: -0.3, kneeB: 0.2, footB: 1.0,
+  armF: -0.6, elbF: 0.3, sword: 2.6, armB: -2.7, elbB: 0.2,
 });
-/** apex: tucked into a ball, knees to chest */
+/** apex: knees drawn up, body folded over them, blade held back along the forearm */
 export const APEX = pose({
-  ground: false, lean: 0.45, chest: 0.35, head: -0.45,
-  legF: 1.55, kneeF: 2.35, footF: 0.6, legB: 1.05, kneeB: 2.2, footB: 0.7,
-  armF: 0.3, elbF: 1.25, sword: -0.35, armB: 0.6, elbB: 1.4, tailUp: 1,
+  ground: false, lean: 0.35, chest: 0.25, head: -0.35,
+  legF: 1.35, kneeF: 2.05, footF: 0.5, legB: 0.55, kneeB: 1.85, footB: 0.6,
+  armF: 0.2, elbF: 1.4, sword: 2.9, armB: 0.9, elbB: 1.1,
 });
-/** falling: legs reaching for the ground, arms out for balance */
+/** falling: front leg reaching for the ground, back leg folded, arms out for balance */
 export const FALL = pose({
-  ground: false, lean: 0.05, chest: 0.12, head: -0.1,
-  legF: 0.55, kneeF: 0.85, footF: 0.45, legB: -0.25, kneeB: 0.95, footB: 0.6,
-  armF: 1.35, elbF: 0.35, sword: 0.75, armB: -1.75, elbB: 0.45, tailUp: 1,
+  ground: false, lean: 0.05, chest: 0.1, head: -0.05,
+  legF: 0.65, kneeF: 0.7, footF: 0.4, legB: -0.15, kneeB: 1.2, footB: 0.6,
+  armF: 1.1, elbF: 0.3, sword: 0.9, armB: -1.6, elbB: 0.4,
 });
-/** landing: deep absorb, free hand's knuckles to the ground */
+/** landing: the three-point landing: deep absorb, free hand flat to the ground, blade flung back */
 export const LAND = pose({
-  lean: 0.62, chest: 0.32, head: -0.62,
-  legF: 1.0, kneeF: 2.0, legB: -0.35, kneeB: 1.7,
-  armF: 0.85, elbF: 0.55, sword: 0.55, armB: 0.75, elbB: 0.15, tailUp: 0.3,
+  lean: 0.75, chest: 0.3, head: -0.75,
+  legF: 1.15, kneeF: 2.2, legB: -0.5, kneeB: 1.95,
+  armF: -0.35, elbF: 0.2, sword: 2.95, armB: 0.55, elbB: 0.05, eye: 1,
 });
-/** wall grip: back to the wall, back hand and foot gripping it, tail curled up the stone */
+/** wall cling: crouched against the stone, back hand and foot gripping it, blade ready */
 export const CLING = pose({
-  ground: false, lean: -0.12, chest: 0.25, head: -0.2,
-  legB: -1.25, kneeB: 1.0, footB: -0.4, legF: 1.0, kneeF: 2.05, footF: 0.4,
-  armB: -2.75, elbB: -0.35, armF: 0.8, elbF: 0.95, sword: 0.45, tailUp: 1,
+  ground: false, lean: -0.05, chest: 0.2, head: -0.15,
+  legB: -1.2, kneeB: 1.3, footB: -0.4, legF: 1.15, kneeF: 2.1, footF: 0.4,
+  armB: -2.6, elbB: -0.3, armF: 0.6, elbF: 1.0, sword: 2.7,
 });
-/** dash: a low streak, almost horizontal */
+/** dash: the shinobi sprint: torso driven forward, both arms swept back, blade trailing */
 export const DASH = pose({
-  lean: 1.2, chest: 0.12, head: -1.05,
-  legF: 0.2, kneeF: 1.35, footF: 0.9, legB: -1.25, kneeB: 0.35, footB: 1.2,
-  armF: -1.35, elbF: 0.1, sword: 3.02, armB: -1.7, elbB: 0.15, eye: 1, tailUp: 0,
+  lean: 0.95, chest: 0.1, head: -0.8,
+  legF: 0.65, kneeF: 1.5, footF: 0.8, legB: -1.0, kneeB: 0.35, footB: 1.1,
+  armF: -1.65, elbF: 0.1, sword: 3.0, armB: -1.95, elbB: 0.2, eye: 1,
 });
 export const HURT = pose({
   ground: false, lean: -0.45, chest: -0.15, head: 0.35,
   legF: 0.7, kneeF: 0.9, legB: -0.5, kneeB: 0.4, footF: 0.5, footB: 0.5,
   armF: -0.9, elbF: 0.4, sword: -2.2, armB: -2.3, elbB: 0.3, eye: 3, rot: -0.2,
 });
-export const DEAD = pose({ ground: false, rot: -1.45, lift: -16, eye: 2, legF: 0.3, kneeF: 0.3, legB: 0.1, kneeB: 0.3, armF: 0.4, elbF: 0.2, armB: -0.3, sword: 1.2, tailUp: 0 });
-/** guard: blade vertical in front, free hand braced against the back of the blade */
+export const DEAD = pose({ ground: false, rot: -1.45, lift: -19, eye: 2, legF: 0.3, kneeF: 0.3, legB: 0.1, kneeB: 0.3, armF: 0.4, elbF: 0.2, armB: -0.3, sword: 1.2, tailUp: 0 });
+/** guard: blade angled across the body, free hand braced against its back */
 export const GUARD = pose({
-  lean: -0.08, chest: 0.05, head: -0.15,
-  armF: 1.2, elbF: 1.3, sword: -1.72, armB: 0.95, elbB: 1.15,
-  legF: 0.6, kneeF: 0.85, legB: -0.6, kneeB: 0.55, eye: 1,
+  lean: -0.06, chest: 0.05, head: -0.1,
+  armF: 1.25, elbF: 1.35, sword: -1.95, armB: 1.0, elbB: 1.25,
+  legF: 0.55, kneeF: 0.8, legB: -0.55, kneeB: 0.6, eye: 1,
 });
 
 export function computePose(p: Player, raw: boolean, tOverride?: number): Pose {
@@ -89,12 +89,34 @@ export function computePose(p: Player, raw: boolean, tOverride?: number): Pose {
       // the approach is the heavy slash's held coil; the cut lands on frame 13
       return { ...attackPose('slash3', tA), ground: p.onGround };
     case 'mikiri': {
-      // pinned: knees deep, weight on the blade that pins the spear underfoot, then rise
-      const k = clamp(tA / 6, 0, 1), up = clamp((tA - 12) / 10, 0, 1);
-      const pin = { ...LAND, lean: 0.55, sword: 0.35, armF: 1.35, elbF: 0.15, armB: -0.6, elbB: 0.6, eye: 1 };
-      const ps = mixPose(mixPose(GUARD, pin, k), { ...IDLE, eye: 1 }, up * 0.8);
+      // Mikiri: the front knee comes up high, then the foot stamps the thrust into the ground,
+      // the body drops its weight onto it and the blade is already raised for the punish.
+      const ps = track(tA, [
+        [0, { lean: -0.15, chest: 0.0, head: 0.0, legF: 1.6, kneeF: 1.9, footF: 0.2, legB: -0.25, kneeB: 0.45, armF: -0.9, elbF: 0.5, sword: 2.7, armB: 1.3, elbB: 0.4, eye: 1 }],
+        [3, { lean: -0.2, chest: 0.0, head: 0.05, legF: 1.75, kneeF: 2.0, footF: 0.1, legB: -0.3, kneeB: 0.4, armF: -1.6, elbF: 0.5, sword: -2.6, armB: 1.4, elbB: 0.3, eye: 1 }, easeOutCubic],
+        [6, { lean: 0.42, chest: 0.2, head: -0.45, legF: 0.85, kneeF: 0.15, footF: 0.35, legB: -0.75, kneeB: 1.55, armF: -2.4, elbF: 0.45, sword: -2.55, armB: 0.6, elbB: 0.5, eye: 1 }, easeOutCubic],
+        [14, { lean: 0.38, chest: 0.2, head: -0.4, legF: 0.85, kneeF: 0.2, footF: 0.35, legB: -0.7, kneeB: 1.5, armF: -2.45, elbF: 0.4, sword: -2.6, armB: 0.65, elbB: 0.5, eye: 1 }],
+        [22, { ...IDLE, eye: 1 }, easeInOut],
+      ]);
       ps.ground = p.onGround;
       return ps;
+    }
+    case 'grapple': {
+      // the free hand throws, then holds the rope; the body trails it like a pulled kite,
+      // knees tucked and the blade held back along the forearm
+      const h = p.hook;
+      const ax = h ? (h.a.x - p.cx) * p.facing : 1, ay = h ? h.a.y - p.cy : -1;
+      const lean = h?.zip ? 0.3 : 0.12;
+      const aim = Math.atan2(ax, ay) - lean - 0.1;           // arm angle from "straight down"
+      const throwK = h?.zip ? 1 : clamp(tA / T.hookThrowFrames, 0, 1);
+      const armB = throwK < 0.35 ? lerp(0.6, -1.2, throwK / 0.35) : lerp(-1.2, aim, easeOutCubic((throwK - 0.35) / 0.65));
+      return {
+        ...IDLE, lean, chest: 0.15, head: h?.zip ? -0.35 : -0.2,
+        armB, elbB: h?.zip ? 0.15 : 0.35,
+        armF: -0.5, elbF: 1.2, sword: 2.75,
+        legF: h?.zip ? 0.95 : 0.6, kneeF: h?.zip ? 1.7 : 1.0, legB: h?.zip ? -0.2 : -0.35, kneeB: h?.zip ? 1.5 : 0.7,
+        eye: 1, ground: p.onGround && !h?.zip,
+      };
     }
     case 'dead':
       return mixPose(HURT, DEAD, clamp(snap(p.t, T.actionFps, raw) / 24, 0, 1));
@@ -148,9 +170,9 @@ function locomotion(p: Player, raw: boolean): Pose {
     // flight: a small lift just after each toe-off
     const flight = Math.max(0, Math.cos(4 * Math.PI * (phase - 0.5))) ** 3;
     return pose({
-      lean: 0.16 + 0.12 * amp + 0.03 * Math.cos(2 * a),
-      chest: 0.05 + 0.03 * Math.cos(2 * a),
-      head: -0.24 - 0.04 * amp,
+      lean: 0.18 + 0.22 * amp + 0.03 * Math.cos(2 * a),
+      chest: 0.06 + 0.03 * Math.cos(2 * a),
+      head: -0.28 - 0.12 * amp,
       legF: k(lf.thigh, 0.1), kneeF: k(lf.knee, 0.35), footF: lf.foot * amp,
       legB: k(lb.thigh, 0.1), kneeB: k(lb.knee, 0.35), footB: lb.foot * amp,
       // sword arm: blade carried low and back, a little counter-swing
@@ -158,7 +180,6 @@ function locomotion(p: Player, raw: boolean): Pose {
       // free (far) arm swings with the near leg, i.e. against the far leg
       armB: 0.15 + 0.75 * amp * lf.swing, elbB: 0.9 + 0.35 * Math.max(0, lf.swing),
       bob: -1.4 * amp * flight,
-      tailUp: 0.2,
     });
   }
   // idle: coiled breathing; the head and free arm drift, weight settles

@@ -129,7 +129,7 @@ function drawTitle(viewW: number) {
   ctx.fillRect(viewW / 2 - 90, 152, 180, 3);
   ctx.font = `italic 11px ${FONT}`;
   ctx.fillStyle = '#e9d9b4';
-  ctx.fillText('a monkey’s blade — combat prototype', viewW / 2, 172);
+  ctx.fillText('an ember shinobi’s blade — combat prototype', viewW / 2, 172);
   ctx.globalAlpha = 0.6 + Math.sin(titleT * 3) * 0.35;
   ctx.font = `italic 12px ${FONT}`;
   ctx.fillText(touch.active ? 'tap to begin' : 'press any key or button', viewW / 2, 230);
@@ -191,6 +191,9 @@ function drawPause(viewW: number) {
   ctx.textAlign = 'center';
   if (!onTouch) drawPromptLine(ctx, viewW / 2, 320, 'press {pause} to resume', 10, '#e9d9b4');
 }
+
+/** Test hook: advance n fixed steps and draw once (works in a background tab with no animation frames). */
+(window as unknown as { game: Record<string, unknown> }).game.tick = (n = 1) => { for (let i = 0; i < n; i++) step(); render(1, 1 / 60); };
 
 runLoop({
   timeScale: (realDt) => (mode === 'play' ? world.time.update(realDt) : 1),

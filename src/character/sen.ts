@@ -4,15 +4,20 @@ import { capsule, circle, ellipse, offsets, smoothClosed, smoothOpen, tube, tuft
 import { Air, ClothStrip, Ribbon, SpringChain } from './cloth';
 
 /**
- * Sen, the ash monkey — silhouette renderer.
+ * Sen, the Ember Shinobi: silhouette renderer.
  *
- * The body is one clean ink silhouette built from tapered capsules and spline outlines, lit by a thin
- * warm rim on the light side. All colour lives in a few accents: the crimson cape, headband ties and
- * sash (verlet cloth drawn as spline ribbons), a glowing amber eye, and the pale dao.
+ * The body is one clean ink silhouette (tapered capsules and spline outlines) lit by a thin warm rim.
+ * The design reads from the silhouette first:
+ * - a hood with a swept-back peak and two long tails;
+ * - a lacquered shoulder guard on the sword arm;
+ * - a short haori whose flaps swing with the legs;
+ * - a scabbard slung across the back.
+ * Colour is kept to a few accents: the crimson scarf (pulled up over the mouth, its long end trailing),
+ * the sash, a single ember slit of an eye, gold edging and the pale blade.
  *
  * Layers, back to front:
- *   cape, ties, sash ends → far limbs (slightly lifted value) → tail + torso + head + near leg
- *   → mantle + sash band → eye glow → blade → sword arm + grip → guard, tassel
+ *   scarf tail, hood tails, sash ends -> scabbard, back flap, far limbs -> torso, head, near leg, front flap
+ *   -> scarf wrap + mask, sash band -> eye -> blade -> sword arm + shoulder guard -> gold edging, tsuba
  */
 
 export const SEN_PAL = {
@@ -24,7 +29,9 @@ export const SEN_PAL = {
   clothLining: '#57110c',
   clothHi: '#f08455',
   tie: '#c32c1f',
-  eye: '#ffc35e',
+  hood: '#1b1618',
+  mask: '#7d1a12',
+  eye: '#ffb04a',
   blade: '#ebe5d6',
   bladeBack: '#b9b3a4',
   bladeEdge: '#ffffff',
@@ -113,71 +120,98 @@ function fillWith(c: CanvasRenderingContext2D, col: string, build: () => void) {
 
 // ───────────────────────────────────────────── body shapes (local space, facing right)
 
+/** hakama thigh, wrapped shin, tabi foot */
 function leg(c: CanvasRenderingContext2D, col: string, hip: Vec, kn: Vec, an: Vec, toe: Vec) {
-  fillWith(c, col, () => capsule(c, hip, kn, 3.5, 2.6));
-  fillWith(c, col, () => capsule(c, kn, an, 2.6, 1.45));
+  fillWith(c, col, () => capsule(c, hip, kn, 3.3, 2.5));
+  fillWith(c, col, () => capsule(c, kn, an, 2.15, 1.25));
   const fd = norm(vsub(toe, an));
-  const heel = vsub(an, vmul(fd, 1.1));
-  fillWith(c, col, () => capsule(c, heel, toe, 1.5, 0.85));
-  // grasping big toe — a monkey foot
-  const toeBase = vadd(an, vmul(fd, 2.2));
-  fillWith(c, col, () => capsule(c, toeBase, vadd(toeBase, { x: fd.x * 1.6 + fd.y * 1.2, y: fd.y * 1.6 - fd.x * 1.2 + 0.8 }), 0.9, 0.55));
+  const heel = vsub(an, vmul(fd, 1.2));
+  fillWith(c, col, () => capsule(c, heel, toe, 1.35, 0.75));
+}
+
+/** Haori flap hanging from the hip and swung by one thigh. side = +1 front flap, -1 back flap. */
+function flap(c: CanvasRenderingContext2D, j: Joints, kn: Vec, side: number, col: string) {
+  const { hip, fLow, uLow } = j;
+  const thigh = norm(vsub(kn, hip));
+  // hangs between straight down the body and along the thigh
+  const hang = norm({ x: thigh.x * 0.55 + -uLow.x * 0.45, y: thigh.y * 0.55 + -uLow.y * 0.45 });
+  const a = side > 0 ? P(hip, fLow, 3.2, uLow, 1.1) : P(hip, fLow, -0.6, uLow, 1.1);
+  const b = side > 0 ? P(hip, fLow, 0.2, uLow, 1.1) : P(hip, fLow, -3.6, uLow, 1.2);
+  const L = side > 0 ? 7.2 : 8.4;
+  const a2 = vadd(a, vmul(hang, L - 0.8)), b2 = vadd(b, vmul(hang, L));
+  const mid = vadd({ x: (a2.x + b2.x) / 2, y: (a2.y + b2.y) / 2 }, vmul(hang, -1.6)); // a notch: tattered hem
+  fillWith(c, col, () => { c.moveTo(a.x, a.y); c.lineTo(a2.x, a2.y); c.lineTo(mid.x, mid.y); c.lineTo(b2.x, b2.y); c.lineTo(b.x, b.y); c.closePath(); });
+}
+
+/** Scabbard slung across the back, opening by the far shoulder. */
+function scabbard(c: CanvasRenderingContext2D, j: Joints, col: string): { top: Vec; dir: Vec } {
+  // slung low across the back: the end cap sticks out behind the hip, the mouth sits behind the far shoulder
+  const base = P(j.hip, j.fLow, -2.6, j.uLow, 1.4);
+  const dir = norm({ x: j.uUp.x * 0.86 - j.fUp.x * 0.5, y: j.uUp.y * 0.86 - j.fUp.y * 0.5 });
+  const top = vadd(base, vmul(dir, 12.5));
+  fillWith(c, col, () => capsule(c, vsub(base, vmul(dir, 7)), top, 1.0, 1.2));
+  return { top, dir };
 }
 
 function farLimbs(c: CanvasRenderingContext2D, j: Joints, col: string) {
+  scabbard(c, j, col);
+  flap(c, j, j.knB, -1, col);
   leg(c, col, j.hip, j.knB, j.anB, j.toeB);
-  fillWith(c, col, () => capsule(c, j.shB, j.elB, 2.6, 2.0));
-  fillWith(c, col, () => capsule(c, j.elB, j.haB, 2.0, 1.45));
+  fillWith(c, col, () => capsule(c, j.shB, j.elB, 1.9, 1.45));
+  fillWith(c, col, () => capsule(c, j.elB, j.haB, 1.5, 1.05));
   const hd = norm(vsub(j.haB, j.elB));
-  fillWith(c, col, () => capsule(c, j.haB, vadd(j.haB, vmul(hd, 2.9)), 1.55, 0.95));
+  fillWith(c, col, () => capsule(c, j.haB, vadd(j.haB, vmul(hd, 1.9)), 1.15, 0.7)); // open hand
 }
 
+/** Athletic V: broad shoulders and chest, narrow waist. */
 function torso(c: CanvasRenderingContext2D, j: Joints, col: string) {
   const { hip, spine, chest, neck, fLow, fUp, uLow, uUp } = j;
   fillWith(c, col, () => smoothClosed(c, [
-    P(hip, fLow, -3.9, uLow, -1.0),   // seat
-    P(hip, fLow, 0.2, uLow, -2.4),    // crotch
-    P(hip, fLow, 3.2, uLow, -0.2),    // front of pelvis
-    P(spine, fLow, 2.9, uLow, 0.4),   // lean waist
-    P(chest, fUp, 4.2, uUp, -1.3),    // chest
-    P(neck, fUp, 2.1, uUp, 0.2),      // throat
-    P(neck, fUp, -2.0, uUp, 1.1),     // nape
-    P(chest, fUp, -4.8, uUp, -0.3),   // shoulder hump
-    P(spine, fLow, -3.9, uLow, 0.1),  // back
+    P(hip, fLow, -3.3, uLow, -0.8),   // seat
+    P(hip, fLow, 0.3, uLow, -2.2),    // crotch
+    P(hip, fLow, 3.1, uLow, -0.3),    // front of pelvis
+    P(spine, fLow, 2.5, uLow, 0.4),   // waist
+    P(chest, fUp, 3.8, uUp, -1.7),    // chest
+    P(chest, fUp, 3.2, uUp, 1.0),     // upper chest
+    P(neck, fUp, 1.3, uUp, 0.2),      // throat
+    P(neck, fUp, -1.5, uUp, 0.4),     // nape
+    P(chest, fUp, -3.4, uUp, 0.8),    // shoulder blade
+    P(spine, fLow, -2.7, uLow, 0.2),  // small of the back
   ], 1));
 }
 
+/** Hood (zukin): round crown, a swept-back peak, a hard brow over the eye slit, and the masked face. */
 function head(c: CanvasRenderingContext2D, j: Joints, col: string, crest: number) {
   c.save();
   c.translate(j.head.x, j.head.y);
   c.rotate(j.headRot);
-  fillWith(c, col, () => circle(c, -0.4, -0.5, 4.9));                // skull
-  fillWith(c, col, () => ellipse(c, 2.9, -1.55, 2.6, 1.7, -0.25));   // heavy brow ridge
-  fillWith(c, col, () => ellipse(c, 5.1, 1.5, 3.2, 2.15, 0.24));     // forward muzzle
-  fillWith(c, col, () => ellipse(c, 2.9, 3.1, 2.6, 1.55, 0.12));     // jaw
-  fillWith(c, col, () => ellipse(c, -4.9, -0.7, 2.0, 2.45, 0.2));    // monkey ear, standing off the skull
-  // short fur fringe: a few soft locks swept back by the motion (no spikes)
-  const T: [number, number, number, number][] = [
-    // [base angle, length, width, bend]
-    [-1.7, 3.6, 3.4, -0.9],
-    [-2.2, 4.2, 3.6, -0.8],
-    [-2.75, 3.6, 3.2, -0.55],
-    [2.45, 3.2, 2.6, 0.45],   // cheek ruff, down-back
-    [1.95, 2.4, 2.2, 0.5],    // chin tuft
-  ];
-  for (const [a, len, w, bend] of T) {
-    const b = { x: Math.cos(a) * 4.6, y: Math.sin(a) * 4.6 - 0.3 };
-    fillWith(c, col, () => tuft(c, b, a, len, w, bend + (a < 0 ? crest : -crest * 0.4)));
-  }
+  fillWith(c, col, () => circle(c, -0.2, -0.4, 3.7));                   // crown
+  fillWith(c, col, () => ellipse(c, 2.2, 1.3, 2.3, 2.5, 0.2));           // face and jaw under the mask
+  fillWith(c, col, () => ellipse(c, 2.4, -1.6, 2.0, 1.15, -0.2));        // brow edge of the hood
+  // the hood's peak, swept back by the motion
+  fillWith(c, col, () => tuft(c, { x: -2.6, y: -2.2 }, -2.55, 3.4 + crest * 1.5, 3.6, -0.6 + crest));
+  // hood falls over the nape
+  fillWith(c, col, () => tuft(c, { x: -3.2, y: 0.8 }, 2.55, 3.0, 3.4, 0.35 - crest * 0.3));
   c.restore();
 }
 
 function swordArm(c: CanvasRenderingContext2D, j: Joints, col: string) {
   fillWith(c, col, () => capsule(c, j.pommel, j.swordBase, 1.0, 1.05)); // grip
-  fillWith(c, col, () => circle(c, j.pommel.x, j.pommel.y, 1.25));
-  fillWith(c, col, () => capsule(c, j.shF, j.elF, 2.8, 2.1));
-  fillWith(c, col, () => capsule(c, j.elF, j.haF, 2.1, 1.6));
-  fillWith(c, col, () => circle(c, j.haF.x, j.haF.y, 2.05));
+  fillWith(c, col, () => circle(c, j.pommel.x, j.pommel.y, 1.2));
+  fillWith(c, col, () => capsule(c, j.shF, j.elF, 2.1, 1.6));
+  fillWith(c, col, () => capsule(c, j.elF, j.haF, 1.75, 1.3));          // forearm guard
+  fillWith(c, col, () => circle(c, j.haF.x, j.haF.y, 1.6));
+  const g = shoulderGuard(j);
+  fillWith(c, col, () => smoothClosed(c, g, 0.6));
+}
+
+/** Lacquered sode on the sword shoulder: a curved plate over the upper arm. */
+function shoulderGuard(j: Joints): Vec[] {
+  const d = norm(vsub(j.elF, j.shF));
+  const n = { x: -d.y, y: d.x };
+  const s = vadd(j.shF, vmul(d, -1.2));
+  const side = (k: number, w: number) => vadd(vadd(s, vmul(d, k)), vmul(n, w));
+  return [side(0, -3.2), side(0.2, 3.0), side(4.8, 3.4), side(5.6, 0.2), side(4.8, -3.4)];
 }
 
 function blade(c: CanvasRenderingContext2D, j: Joints, edgeSide: number) {
@@ -223,8 +257,6 @@ export class Sen {
   ties: Ribbon[];
   sash: Ribbon[];
   tassel: Ribbon;
-  topknot: Ribbon;
-  tail: SpringChain;
   private far = new RimLayer();
   private body = new RimLayer();
   private front = new RimLayer();
@@ -236,28 +268,25 @@ export class Sen {
   private nextBlink = 2;
 
   constructor(feetX: number, feetY: number) {
-    // widths = how far the cape billows off the back: narrow at the shoulder, full at the hem
-    this.cape = new ClothStrip(11, 2.8, [2.4, 3.0, 3.6, 4.2, 4.8, 5.3, 5.8, 6.2, 6.4, 6.5, 6.4], feetX, feetY - 28, 520, 1.8, 60);
+    // the scarf's long trailing end: narrow at the neck, widening a little to a frayed tip
+    this.cape = new ClothStrip(12, 3.0, [1.8, 2.1, 2.4, 2.7, 2.9, 3.1, 3.2, 3.3, 3.3, 3.2, 3.0, 2.8], feetX, feetY - 36, 240, 2.8, 70);
+    // the hood's two long tails
     this.ties = [
-      new Ribbon(7, 2.5, feetX, feetY - 36, 560, 2.2, 55, 0),
-      new Ribbon(6, 2.3, feetX, feetY - 36, 560, 2.2, 55, 1.7),
+      new Ribbon(8, 2.6, feetX, feetY - 40, 560, 2.2, 55, 0),
+      new Ribbon(7, 2.4, feetX, feetY - 40, 560, 2.2, 55, 1.7),
     ];
     this.sash = [
       new Ribbon(5, 2.2, feetX, feetY - 16, 340, 1.8, 70, 0.6),
       new Ribbon(4, 2.1, feetX, feetY - 16, 340, 1.8, 70, 2.4),
     ];
     this.tassel = new Ribbon(3, 1.5, feetX, feetY - 20, 420, 1.4, 50, 1.1);
-    this.topknot = new Ribbon(5, 2.3, feetX, feetY - 40, 160, 1.7, 22, 0.4);
-    this.tail = new SpringChain(12, 2.75, feetX, feetY - 14);
   }
 
   reset(feetX: number, feetY: number) {
-    this.cape.reset(feetX, feetY - 28);
-    for (const t of this.ties) t.reset(feetX, feetY - 36);
+    this.cape.reset(feetX, feetY - 36);
+    for (const t of this.ties) t.reset(feetX, feetY - 40);
     for (const s of this.sash) s.reset(feetX, feetY - 16);
     this.tassel.reset(feetX, feetY - 20);
-    this.topknot.reset(feetX, feetY - 40);
-    this.tail.reset(feetX, feetY - 14);
   }
 
   /** Keep the cape behind the back plane so it drapes over the shoulders and seat instead of tucking under. */
@@ -266,7 +295,7 @@ export class Sen {
     const j = f.j;
     const back = (ly: number) => {
       // local x of the back surface at local height ly (between the shoulder hump and the seat)
-      const hump = vadd(j.chest, vmul(j.fUp, -4.6)), seat = vadd(j.hip, vmul(j.fLow, -4.0));
+      const hump = vadd(j.chest, vmul(j.fUp, -3.8)), seat = vadd(j.hip, vmul(j.fLow, -3.6));
       const k = clamp((ly - hump.y) / ((seat.y - hump.y) || 1), 0, 1);
       return ly < hump.y ? hump.x : ly > seat.y + 6 ? Infinity : lerp(hump.x, seat.x, k);
     };
@@ -308,26 +337,6 @@ export class Sen {
     this.sash[0].update(sb, air, dt);
     this.sash[1].update({ x: sb.x, y: sb.y + 0.6 }, air, dt);
     this.tassel.update(this.toWorld(f, j.pommel), air, dt);
-    this.topknot.update(this.toWorld(f, j.knot), air, dt);
-
-    // tail: rest shape from pose + context, mirrored for facing
-    const n = this.tail.n - 1;
-    const speedK = clamp(Math.abs(f.vx) / 230, 0, 1) * (f.onGround ? 1 : 0.5);
-    const rest: number[] = [];
-    const DEG = Math.PI / 180;
-    for (let i = 0; i < n; i++) {
-      const along = i / (n - 1);
-      let a: number;
-      if (f.clinging) a = -100 - i * 11 + Math.sin(time * 2 + i * 0.6) * 4;
-      else {
-        const relaxed = 150 + i * (4 + pose.tailUp * 9);
-        const stream = 172 + i * 1.6;
-        a = lerp(relaxed, stream, speedK) + Math.sin(time * 2.3 - i * 0.55) * (3 + 4 * along) * (1 - speedK * 0.5);
-      }
-      a *= DEG;
-      rest.push(f.facing > 0 ? a : Math.PI - a);
-    }
-    this.tail.update(this.toWorld(f, j.tailBase), rest, 0.3, 0.09, 260, 0.9, dt);
 
     // crest lag: a damped spring driven by the head's world velocity
     const hw = this.toWorld(f, j.head);
@@ -360,21 +369,26 @@ export class Sen {
 
     // ── cloth behind the body
     if (senConfig.cape) this.drawCape(ctx, ix, iy, f.facing, f.time);
-    for (const t of this.ties) this.drawRibbon(ctx, t.pts.map(off), 0.95, SEN_PAL.tie, f.time, t.phase);
+    for (const t of this.ties) this.drawRibbon(ctx, t.pts.map(off), 1.05, flash ?? SEN_PAL.hood, f.time, t.phase);
     for (const s of this.sash) this.drawRibbon(ctx, s.pts.map(off), 1.05, SEN_PAL.cloth, f.time, s.phase);
 
     // ── far limbs, body, sword arm (rim-lit silhouettes)
     const farCol = flash ?? SEN_PAL.far, inkCol = flash ?? SEN_PAL.ink;
     const bounce = senConfig.bounce && !flash ? SEN_PAL.bounce : null;
     this.far.draw(ctx, bx, by, bw, bh, (c, col) => local(c, () => farLimbs(c, j, col)), farCol, SEN_PAL.rim, rimW * 0.8, null);
-    const tailPts = this.tail.pts.map(off);
+    if (!flash) local(ctx, () => {
+      // scabbard mouth (koiguchi) and end cap in gold
+      const sc = scabbard(ctx, j, 'rgba(0,0,0,0)');
+      ctx.fillStyle = SEN_PAL.gold;
+      const m = vsub(sc.top, vmul(sc.dir, 1.6));
+      ctx.beginPath(); ellipse(ctx, m.x, m.y, 1.5, 0.75, Math.atan2(sc.dir.y, sc.dir.x) + Math.PI / 2); ctx.fill();
+    });
     this.body.draw(ctx, bx, by, bw, bh, (c, col) => {
-      fillWith(c, col, () => tube(c, tailPts, (i) => lerp(2.2, 0.7, i / (tailPts.length - 1))));
-
       local(c, () => {
         torso(c, j, col);
         head(c, j, col, this.crest);
         leg(c, col, j.hip, j.knF, j.anF, j.toeF);
+        flap(c, j, j.knF, 1, col);
       });
     }, inkCol, SEN_PAL.rim, rimW, bounce);
 
@@ -397,6 +411,16 @@ export class Sen {
         ctx.beginPath();
         ellipse(ctx, j.swordBase.x, j.swordBase.y, 0.85, 2.5, Math.atan2(d.y, d.x));
         ctx.fill();
+        // gold edging: the shoulder guard's lower rim and the forearm guard's cuff
+        const g = shoulderGuard(j);
+        ctx.strokeStyle = SEN_PAL.gold;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 0.55;
+        ctx.beginPath(); smoothOpen(ctx, [g[2], g[3], g[4]]); ctx.stroke();
+        const fa = norm(vsub(j.haF, j.elF)), fn = { x: -fa.y * 1.7, y: fa.x * 1.7 };
+        const cuff = vadd(j.haF, vmul(fa, -1.6));
+        ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.moveTo(cuff.x - fn.x, cuff.y - fn.y); ctx.lineTo(cuff.x + fn.x, cuff.y + fn.y); ctx.stroke();
       });
     }
 
@@ -473,72 +497,72 @@ export class Sen {
 
   private drawMantle(ctx: CanvasRenderingContext2D, j: Joints) {
     const { neck, chest, fUp, uUp, hip, fLow, uLow } = j;
-    // neck cowl: a wrap of the cape's cloth around the throat; the long cape hangs from its back
-    const pts = [
-      P(neck, fUp, 2.0, uUp, 0.5),
-      P(chest, fUp, 1.6, uUp, 0.5),
-      P(chest, fUp, -1.0, uUp, -0.3),
-      P(chest, fUp, -4.0, uUp, 0.2),
-      P(neck, fUp, -2.6, uUp, 0.9),
-      P(neck, fUp, -0.2, uUp, 1.6),
+    // scarf wrapped twice round the neck; the long end hangs from its back (the cloth strip)
+    const wrap = [
+      P(neck, fUp, 1.9, uUp, 0.9),
+      P(chest, fUp, 2.0, uUp, 0.9),
+      P(chest, fUp, -0.6, uUp, 0.4),
+      P(chest, fUp, -3.2, uUp, 0.9),
+      P(neck, fUp, -2.2, uUp, 0.6),
+      P(neck, fUp, -0.2, uUp, 1.9),
     ];
     ctx.fillStyle = SEN_PAL.cloth;
-    ctx.beginPath(); smoothClosed(ctx, pts, 0.9); ctx.fill();
-    ctx.strokeStyle = SEN_PAL.clothLining;
-    ctx.lineWidth = 0.7;
+    ctx.beginPath(); smoothClosed(ctx, wrap, 0.9); ctx.fill();
     ctx.lineCap = 'round';
-    ctx.beginPath(); smoothOpen(ctx, [pts[1], pts[2], pts[3]]); ctx.stroke();
+    ctx.strokeStyle = SEN_PAL.clothLining;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath(); smoothOpen(ctx, [P(neck, fUp, 1.8, uUp, -0.2), P(neck, fUp, -0.4, uUp, -0.6), P(neck, fUp, -2.4, uUp, -0.2)]); ctx.stroke();
     ctx.strokeStyle = SEN_PAL.clothHi;
-    ctx.lineWidth = 0.45;
-    ctx.beginPath(); smoothOpen(ctx, [pts[4], pts[5], pts[0]]); ctx.stroke();
+    ctx.lineWidth = 0.4;
+    ctx.beginPath(); smoothOpen(ctx, [wrap[4], wrap[5], wrap[0]]); ctx.stroke();
     // sash band at the waist
-    const band = [P(hip, fLow, -4.1, uLow, 0.9), P(hip, fLow, 3.3, uLow, 1.2), P(hip, fLow, 3.4, uLow, 2.5), P(hip, fLow, -4.4, uLow, 2.4)];
+    const band = [P(hip, fLow, -3.5, uLow, 0.9), P(hip, fLow, 3.2, uLow, 1.1), P(hip, fLow, 3.3, uLow, 2.4), P(hip, fLow, -3.8, uLow, 2.3)];
     ctx.fillStyle = SEN_PAL.tie;
     ctx.beginPath(); smoothClosed(ctx, band, 0.5); ctx.fill();
     ctx.strokeStyle = SEN_PAL.clothHi;
     ctx.lineWidth = 0.4;
     ctx.beginPath(); ctx.moveTo(band[3].x, band[3].y); ctx.lineTo(band[2].x, band[2].y); ctx.stroke();
-    // headband across the brow
+    // the mask: the scarf pulled up over nose and mouth, up to just under the eye
     ctx.save();
     ctx.translate(j.head.x, j.head.y);
     ctx.rotate(j.headRot);
-    ctx.strokeStyle = SEN_PAL.tie;
-    ctx.lineWidth = 1.25;
+    ctx.fillStyle = SEN_PAL.mask;
     ctx.beginPath();
-    ctx.moveTo(-5.4, -1.9);
-    ctx.quadraticCurveTo(-1.5, -4.7, 3.4, -3.15);
-    ctx.stroke();
+    ctx.moveTo(0.4, 0.45);
+    ctx.quadraticCurveTo(2.4, 0.1, 4.25, 0.35);   // top edge, just under the eye
+    ctx.quadraticCurveTo(4.55, 1.5, 3.9, 2.85);   // over the nose and chin
+    ctx.quadraticCurveTo(2.3, 3.75, 0.6, 3.2);    // under the jaw
+    ctx.quadraticCurveTo(-0.2, 1.8, 0.4, 0.45);
+    ctx.fill();
+    ctx.strokeStyle = SEN_PAL.clothLining;
+    ctx.lineWidth = 0.35;
+    ctx.beginPath(); ctx.moveTo(1.0, 1.75); ctx.quadraticCurveTo(2.6, 1.55, 4.1, 1.85); ctx.stroke(); // a fold
     ctx.restore();
   }
 
   private drawEye(ctx: CanvasRenderingContext2D, j: Joints, pose: Pose) {
     const blinking = this.blinkT > this.nextBlink;
-    let open = pose.eye === 2 ? 0.06 : pose.eye === 1 ? 0.62 : pose.eye === 3 ? 0.3 : 1;
+    let open = pose.eye === 2 ? 0.06 : pose.eye === 1 ? 0.75 : pose.eye === 3 ? 0.35 : 1;
     if (blinking) open = Math.min(open, 0.08);
     ctx.save();
     ctx.translate(j.head.x, j.head.y);
     ctx.rotate(j.headRot);
-    // glow
+    // ember glow in the slit
     ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createRadialGradient(3.3, -0.9, 0.2, 3.3, -0.9, 3.4);
-    g.addColorStop(0, `rgba(255,175,70,${0.42 * (0.4 + 0.6 * open)})`);
-    g.addColorStop(1, 'rgba(255,140,40,0)');
+    const g = ctx.createRadialGradient(3.1, -0.9, 0.1, 3.1, -0.9, 2.4);
+    g.addColorStop(0, `rgba(255,150,60,${0.32 * (0.35 + 0.65 * open)})`);
+    g.addColorStop(1, 'rgba(255,110,30,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(-0.5, -4.6, 7.6, 7.4);
+    ctx.fillRect(-1, -4.6, 8.2, 7.4);
     ctx.globalCompositeOperation = 'source-over';
-    // almond eye, slanted, under the heavy brow
+    // a narrow slanted slit of light, sharp at the outer corner; it narrows further when fierce
+    const h = 0.95 * open;
     ctx.fillStyle = SEN_PAL.eye;
     ctx.beginPath();
-    ctx.moveTo(1.3, -0.35);
-    ctx.quadraticCurveTo(2.9, -0.5 - 2.6 * open, 5.0, -1.45);
-    ctx.quadraticCurveTo(3.4, -0.2 + 1.2 * open, 1.3, -0.35);
+    ctx.moveTo(1.6, -0.55);
+    ctx.quadraticCurveTo(3.0, -0.75 - h, 4.6, -1.35);
+    ctx.quadraticCurveTo(3.2, -0.35 + h * 0.35, 1.6, -0.55);
     ctx.fill();
-    if (open > 0.3) {
-      ctx.fillStyle = '#2a1206';
-      ctx.beginPath();
-      ellipse(ctx, 3.75, -1.0, 0.5, 0.85 * open, 0);
-      ctx.fill();
-    }
     ctx.restore();
   }
 
@@ -565,6 +589,7 @@ export function drawSenSolid(ctx: CanvasRenderingContext2D, j: Joints, x: number
   torso(ctx, j, color);
   head(ctx, j, color, 0);
   leg(ctx, color, j.hip, j.knF, j.anF, j.toeF);
+  flap(ctx, j, j.knF, 1, color);
   swordArm(ctx, j, color);
   ctx.globalAlpha *= 0.7;
   blade(ctx, j, edge);

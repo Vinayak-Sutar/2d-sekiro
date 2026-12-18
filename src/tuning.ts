@@ -28,7 +28,7 @@ export const T = {
   jumpBufferFrames: 7,
   cornerCorrectPx: 6,
 
-  // ── Walls (monkey grip) ─────────────────────────────────
+  // ── Walls (shinobi grip) ─────────────────────────────────
   wallClingFrames: 72,
   wallSlideSpeed: 90,
   wallSlideFastSpeed: 280,
@@ -43,6 +43,13 @@ export const T = {
   dashFrames: 12,
   dashIFrames: 10,
   dashCooldownFrames: 24,
+
+  // ── Grappling hook ──────────────────────────────────────
+  hookRange: 280,         // px from Sen's centre to a hook point
+  hookThrowFrames: 7,     // claw in flight before the rope bites
+  hookZipSpeed: 760,      // reel-in top speed
+  hookFlingVy: 430,       // upward kick when Sen reaches the ring
+  hookFlingVx: 190,
 
   // ── Combat ──────────────────────────────────────────────
   attackBufferFrames: 9,

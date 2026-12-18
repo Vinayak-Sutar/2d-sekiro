@@ -17,7 +17,8 @@ npm run typecheck
 | Move / aim | WASD · Arrows | Left stick · D-pad |
 | Jump (hold = higher) | Space · K · Z | A / Cross |
 | Attack (W/S aim; in the air above a lantern or spikes it strikes down automatically) | **Left click** · J | X / Square |
-| Parry | **Right click** · L | RB / R1 · LT |
+| Parry | **Right click** · L | RB / R1 |
+| Grappling hook (when a gold ring is marked) | **G** · O | LT / L2 |
 | Dash | Shift · V | B / Circle · RT |
 | Ember Bolt | **Q** | Y / Triangle |
 | Earth Ripple | **E** | Y + Down |
@@ -155,24 +156,26 @@ The player state machine, the HUD list and the Qi cost checks all read from the 
 | **Sekiro / Dead Cells** | A counter straight after a deflect, heavy hitstop, attacks that can be cancelled. |
 
 **Our own touches:**
-- Sen is a monkey, and that shapes the movement and the look:
-  - The tail wraps the wall during a cling (72-frame grip, then a slide).
-  - Sen can climb-jump up a wall face.
-  - The tail and scarf are physics chains.
+- Sen is a shinobi, and that shapes the movement and the look:
+  - Sen clings to walls (72-frame grip, then a slide) and can climb-jump up a wall face.
+  - A grappling hook (kaginawa) for crossing height fast, and for getting above a boss's shockwave.
+  - The scarf, hood tails and haori flaps are physics cloth.
 - Ripple waves that follow the terrain.
 - A free counter after every perfect parry, so parrying always pays.
 
 ## Sen's look (`src/character/`)
-Sen is an ink silhouette: one clean dark shape, with colour only in a few accents. Everything is drawn in code from smooth curves; there are no image files.
+Sen, the Ember Shinobi, is an ink silhouette: one clean dark shape, with colour only in a few accents. Everything is drawn in code from smooth curves; there are no image files.
 
-- **Shapes** (`shapes.ts`): tapered capsules for the limbs, spline outlines for the torso, ellipses for the head, curved tufts for the fur. No jitter or line boil.
+- **Design:** a lean human shinobi in a dark hood with a swept peak, a deep-red mask over the lower face and a narrow ember-orange eye slit. A short haori with tattered flaps over a hakama, wrapped shins and tabi. A gold-trimmed shoulder guard on the sword arm, a red sash and a long red scarf, and a gold-collared scabbard worn low at the back hip. The katana has a gold tsuba.
+- **Proportions:** a V-shaped torso, slim limbs, a small head. The silhouette reads clearly against both pale paper and dark rock.
+- **Shapes** (`shapes.ts`): tapered capsules for the limbs, spline outlines for the torso and hood. No jitter or line boil.
 - **Rim light** (`sen.ts`): each body layer is drawn into an offscreen canvas twice. The second copy is shifted away from the light, which leaves a thin warm edge on the lit side. A faint cool tint near the feet adds volume.
-- **Layers, back to front:** cape and ribbons → far arm and leg (a slightly lighter tone) → tail, torso, head, near leg → neck wrap, sash and headband → glowing eye → blade → sword arm.
+- **Layers, back to front:** scarf tail and hood tails → scabbard, far haori flap, far leg and arm (a slightly lighter tone) → torso, hood, near leg, front flap → scarf wrap, sash and mask → the ember eye → blade → sword arm with shoulder guard and gold trim.
 - **Cloth** (`cloth.ts`):
-  - The cape is a strip with two edges joined by cross-links, so it can billow and twist to show its dark lining. A soft collider keeps it draped over the back, and the hem is torn.
-  - The headband ties and sash ends are single ribbons.
+  - The scarf is a strip with two edges joined by cross-links, so it can billow and twist. A soft collider keeps it draped over the back.
+  - The hood tails and sash ends are single ribbons.
   - Air drag and travelling flutter waves get stronger the faster Sen moves.
-- **Tail:** a spring chain with rest shapes for each situation: curled at rest, streaming back when running, curled up the wall when clinging.
+- **Key poses** (`src/player/poses.ts`): a low guard-ready idle with the blade held back, a three-point landing, a forward dash lean, a stamping Mikiri, a kite-pulled grapple pose with the rope hand reaching for the ring.
 - **Skeleton** (`skeleton.ts`): a lower and an upper spine, feet that plant flat automatically, a body bob for the run's airborne phase, and a whole-body spin for the wall-kick somersault.
 - **Motion:** smooth 60 fps. Poses blend for about 9 frames when the kind of movement changes, then cycles like the run play at full amplitude. Attacks snap, so their frame data stays exact.
 - **Sword smear:** a pale crescent of light that fades along its length.
@@ -181,18 +184,51 @@ Sen is an ink silhouette: one clean dark shape, with colour only in a few accent
 Open `http://localhost:5173/lab.html` to judge the character on its own stage. It has:
 - a demo reel that runs through every move;
 - slow motion and frame-stepping;
-- a pose gallery and a bone overlay;
+- a pose gallery, a bone overlay and a **contact sheet** of every pose (also `lab.sheet([...])` from the console);
 - scene, paper and dark backgrounds;
 - live sliders for wind, flutter and rim light, and a switch back to the choppy hand-drawn timing.
 
 **H** hides the panel.
 
-## Sound
-All sound is synthesized with WebAudio in `src/core/audio.ts`; there are no audio files.
-- **Combat sounds:** swings, hits, clangs, the perfect-parry bell, skills and enemy tells.
-- **Small foley:** footsteps timed to the run cycle, a skid when you turn hard, claws scraping on a wall slide, the scarf flapping on jumps, and a faint ring when the blade settles after a combo.
+## Sound (`src/core/audio.ts`)
+Most sound is synthesized with WebAudio. The metal of blade on blade uses recorded CC0 samples (`public/sfx/`, see its `LICENSE.txt`).
+
+- **How a combat sound is built.** Action-game hit sounds are layers that land on the same frame:
+  - a **transient** for the instant of contact (a sample's crack or a high noise tick);
+  - a **body**: a metal ring for blade on blade, a wet squelch for blade on flesh;
+  - **weight**: a low sine thump under anything heavy.
+
+  Like the "dry / wet" split many action games use, the blade (dry) and the blood (wet) are separate layers.
+- **Variations, so repeats never fatigue:**
+  - each sound picks a different recorded take (round-robin, never the same take twice in a row);
+  - every take plays at a slightly different pitch;
+  - deflects in a chain step up in pitch (0, 2, 4, 5, 7, 9 semitones within 1.4 s), so a full string of deflects rises like a phrase.
+- **The deflect family:**
+  - **Perfect deflect:** the bright, clean "kin". The brightest, longest-ringing clash take, pitched up, with inharmonic bell partials (1 : 1.5 : 2.76) and a low thump. It is the loudest sound in the game.
+  - **Block (imperfect):** the same metal pitched lower, low-passed and damped short, over a heavier thump. It sounds like it cost you.
+  - **Enemy guard / Sen deflected:** mid, shorter clashes with a scrape.
+- **Blood:** each cut layers the blade with a wet squelch (a falling band-pass), a soft body thud and a few droplet ticks. A kill adds a body drop. The deathblow adds the pressurized hiss of the blood fountain.
+- **Hook:** the chain paying out with metal ticks, the claw biting, then rushing air while reeled in.
+- **Small foley:** footsteps timed to the run cycle, a skid when you turn hard, a scrape on a wall slide, the scarf flapping on jumps, and a faint ring when the blade settles after a combo.
 - **Ambience:** quiet mountain wind and an occasional distant wind chime.
 - **M** mutes everything.
+
+## Blood and hit effects (`src/render/particles.ts`)
+- **Hits:** blood flung along the cut, away from Sen: a tight cone of fast fine droplets drawn as streaks, heavier drops that arc and fall, and a short mist puff. A red wound line stays a moment under the white slash line.
+- **Stains:** heavy drops that hit a floor or wall leave a stain: flattened on floors, stretched on walls. Stains dry darker and fade after about 25 s (at most 140 at once).
+- **Kills:** a bigger burst. **Deathblows** get Sekiro's fountain: a jet of blood sprays upward from the foe for 0.75 s.
+- **Sen** bleeds too when hit.
+- **Constructs** (the training post, lanterns, the bronze Jade Sentinel) never bleed: they spark and ring instead.
+
+## Grappling hook (`src/player/grapple.ts`)
+- **Hook rings:** iron rings hung on chains from rock or from lashed beams.
+- **Targeting:** the ring Sen would throw at gets a gold reticle and the hook key's glyph. It must be within 280 px and in line of sight, and never below Sen. Rings ahead of Sen are preferred. Other rings nearby show a faint ring so you learn where they are. The camera leans toward a marked ring so it is never off-screen.
+- **The throw:**
+  - **Wind-up (7 frames):** the claw flies out on a sagging rope and Sen hangs in the air.
+  - **Reel-in:** the rope bites and Sen is pulled along it, accelerating to 760 px/s.
+  - **Fling:** at the ring Sen is flung up past it (430 px/s) with the air dash restored.
+- **Chaining:** rings chain in mid-air. The ring just left is skipped until Sen lands, so the aim moves on to the next one. Jump during the reel-in to let go early and keep the momentum.
+- **Touch:** a 鉤 HOOK button appears left of Jump only while a ring is marked.
 
 ## Tuning
 - Press **F1** in game to open the debug panel. It shows hitboxes, the current state, the parry timeline and a gamepad readout, and lets you edit every value in `src/tuning.ts` live.
@@ -211,6 +247,7 @@ All sound is synthesized with WebAudio in `src/core/audio.ts`; there are no audi
 ## The level — Mist Temple Ascent (`src/level/level01.ts`)
 1. **Shrine Steps:** a checkpoint and a training post to practise parries.
 2. **Hollow Chimney:** a wall-climb shaft.
+   - **Crow's Roost (optional):** a tall shaft above the top of the corridor's stairs. Four hook rings zig-zag up it, each in reach from the top of the previous ring's fling. A ledge at the top leads through a gap in the rock to the chimney lid, so it's the shinobi's road to the Barracks (about 3 s from the stairs).
 3. **Husk Barracks:** Husk soldiers with glint slashes and red thrusts.
    - **Sunken Dojo:** at the end of the Barracks a 3-wide shaft drops into Kagerō's duelling floor. Walking on drops you in, though a running jump can clear the hole. You leave by wall-kicking back up the same shaft, which takes 3 kicks. He stays down once beaten, and beating him fully heals you.
 4. **Lantern Gallery:** archers whose orbs you send back with a perfect parry.
@@ -224,6 +261,7 @@ All sound is synthesized with WebAudio in `src/core/audio.ts`; there are no audi
    - Phase 1 is melee strings, a leap slam and orbs.
    - The roar at 50% starts phase 2, which adds red thrusts and shockwaves you jump over.
    - 4 perfect parries break its guard.
+   - Two hook rings hang over the arena's platforms. From a platform, or from the top of a jump, hook up to get above a shockwave.
 
 ## Known limits
 - Gamepad support uses the browser Gamepad API with the standard mapping. It has only been tested by simulation: plug in a controller and check the F1 readout.

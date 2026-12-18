@@ -17,6 +17,7 @@ import { JadeSentinel } from './enemies/jadeSentinel';
 import { Kagero } from './enemies/kagero';
 import { LevelDef, AreaDef } from './level/level01';
 import { Shrine } from './level/checkpoint';
+import { Anchor, anchorState } from './player/grapple';
 import { spawnEntity } from './level/spawner';
 
 export const DT = 1 / 60;
@@ -41,6 +42,8 @@ export class World {
   time = new TimeCtl();
   levelR: LevelRenderer;
   shrines: Shrine[];
+  anchors: Anchor[];
+  private hookLook = 0;
   checkpoint: Vec;
   frame = 0;
 
@@ -64,6 +67,8 @@ export class World {
     this.map = level.map;
     this.player = new Player(level.spawn.x, level.spawn.y);
     this.levelR = new LevelRenderer(this.map);
+    this.particles.solid = (x, y) => this.map.solidAt(x, y);
+    this.anchors = level.anchors.map((a) => new Anchor(a.x, a.y, this.map));
     this.shrines = level.shrines.map((s) => new Shrine(s.x, s.y));
     this.shrines[0].lit = true;
     this.checkpoint = { ...level.shrines[0] };
@@ -123,7 +128,10 @@ export class World {
 
     this.pickRoom();
     const p = this.player;
-    this.camera.follow(p.cx, p.cy, p.facing, p.vx, p.vy, DT);
+    // a hook ring in reach pulls the view toward it, so a target is never off-screen
+    const ring = p.state === 'grapple' && p.hook ? p.hook.a : p.hookTarget;
+    this.hookLook += ((ring ? Math.min(0, ring.y - p.cy) * 0.45 : 0) - this.hookLook) * 0.08;
+    this.camera.follow(p.cx, p.cy + this.hookLook, p.facing, p.vx, p.vy, DT);
     this.camera.updateShake(DT);
     this.flashA = Math.max(0, this.flashA - DT * 2.4);
     return true;
@@ -254,7 +262,9 @@ export class World {
 
     this.levelR.draw(ctx, v.x, v.y, v.w, v.h, DT);
     this.levelR.drawGates(ctx, this.map.gateLocked, this.frame / 60);
+    this.particles.drawDecals(ctx);
     for (const s of this.shrines) s.draw(ctx);
+    for (const a of this.anchors) a.draw(ctx, anchorState(this, a), this.frame / 60);
     drawSigns?.(ctx);
     for (const f of this.fx) if (!f.front) f.draw(ctx);
     for (const e of this.enemies) e.draw(ctx, alpha, this);

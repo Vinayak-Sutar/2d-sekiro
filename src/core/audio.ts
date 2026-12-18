@@ -1,6 +1,13 @@
 /**
- * Procedural WebAudio sound effects — no audio files.
- * Every sound is built from oscillators and filtered noise so combat has audible weight.
+ * WebAudio sound effects: synthesized layers (oscillators and filtered noise) plus a small set of
+ * recorded CC0 blade samples (public/sfx, see public/sfx/LICENSE.txt) for the metal of sword on sword.
+ *
+ * How the combat sounds are built (layering, as in action-game sound design):
+ *  - transient: the instant of contact (a sample's crack, or a high noise tick), always on the hit frame;
+ *  - body: a metal ring for blade on blade, a wet squelch for blade on flesh;
+ *  - weight: a low sine thump under anything that should feel heavy.
+ * Every hit picks a different take (round-robin, never the same twice in a row) at a slightly
+ * different pitch, so repeated deflects don't fatigue. Deflects in a chain step up in pitch.
  */
 export type SfxName =
   | 'swish' | 'swishHeavy' | 'hit' | 'heavyHit' | 'clang' | 'perfect' | 'block'
@@ -11,7 +18,24 @@ export type SfxName =
   // posture duel
   | 'postureBreak' | 'deflected' | 'deathblow' | 'mikiri' | 'guardBreak'
   // small foley
-  | 'step' | 'skid' | 'scrape' | 'cloth' | 'sheathe' | 'chime';
+  | 'step' | 'skid' | 'scrape' | 'cloth' | 'sheathe' | 'chime'
+  // blood and the grappling hook
+  | 'flesh' | 'fleshHeavy' | 'spurt' | 'kill' | 'hookThrow' | 'hookCatch' | 'hookZip';
+
+/** Recorded takes, by role. Files are trimmed, peak-normalized mono WAVs. */
+const SAMPLE_SETS = {
+  // brightest, longest-ringing clashes: the perfect deflect "kin"
+  deflect: ['clash_3', 'clash_9', 'clash_2', 'clash_7', 'clash_1'],
+  // the same family played lower and darker for an imperfect block
+  block: ['clash_10', 'clash_5', 'clash_8', 'clash_1'],
+  // an enemy's guard turning Sen's blade
+  guard: ['clash_4', 'clash_6', 'clash_5', 'clash_8'],
+  // short blade-on-blade cuts layered into hits
+  cut: ['swing_2', 'swing_5', 'swing_6', 'swing_8'],
+  // swells: whooshes for swings
+  whoosh: ['swing_3', 'swing_4', 'swing_7', 'swing_1'],
+} as const;
+type SampleSet = keyof typeof SAMPLE_SETS;
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -20,6 +44,10 @@ class Sfx {
   muted = false;
   private ambGain: GainNode | null = null;
   private chimeTimer = 0;
+  private buffers = new Map<string, { buf: AudioBuffer; onset: number }>();
+  private lastPick = new Map<SampleSet, string>();
+  private chain = 0;
+  private lastDeflectAt = -10;
 
   init() {
     if (this.ctx) {
@@ -42,6 +70,68 @@ class Sfx {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.startAmbience();
+    void this.loadSamples();
+  }
+
+  private async loadSamples() {
+    const names = new Set<string>(Object.values(SAMPLE_SETS).flat());
+    await Promise.all([...names].map(async (n) => {
+      try {
+        const res = await fetch(new URL(`sfx/${n}.wav`, document.baseURI).href);
+        if (!res.ok) return;
+        const buf = await this.ctx!.decodeAudioData(await res.arrayBuffer());
+        // onset: start just before the first loud moment, so a swell doesn't arrive late
+        const d = buf.getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+        let i0 = 0;
+        while (i0 < d.length && Math.abs(d[i0]) < peak * 0.35) i0++;
+        this.buffers.set(n, { buf, onset: Math.max(0, i0 / buf.sampleRate - 0.045) });
+      } catch { /* missing or undecodable: the synth layers still play */ }
+    }));
+  }
+
+  /**
+   * One recorded take from a set: never the take played last, at `rate` (pitch) with a little variance,
+   * optionally through a filter. Returns false if no samples are loaded (the synth carries the sound).
+   */
+  private sample(set: SampleSet, rate: number, vol: number, opts: { delay?: number; lp?: number; hp?: number; fromOnset?: boolean; maxDur?: number } = {}) {
+    const c = this.ctx!;
+    const pool = SAMPLE_SETS[set].filter((n) => this.buffers.has(n));
+    if (!pool.length) return false;
+    const last = this.lastPick.get(set);
+    const options = pool.length > 1 ? pool.filter((n) => n !== last) : pool;
+    const name = options[Math.floor(Math.random() * options.length)];
+    this.lastPick.set(set, name);
+    const { buf, onset } = this.buffers.get(name)!;
+    const t = c.currentTime + (opts.delay ?? 0);
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    let node: AudioNode = src;
+    if (opts.lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = opts.lp; f.Q.value = 0.7; node.connect(f); node = f; }
+    if (opts.hp) { const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = opts.hp; f.Q.value = 0.7; node.connect(f); node = f; }
+    const g = c.createGain();
+    g.gain.value = vol;
+    if (opts.maxDur) {
+      g.gain.setValueAtTime(vol, t + opts.maxDur * 0.6);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + opts.maxDur);
+    }
+    node.connect(g); g.connect(this.master);
+    src.start(t, opts.fromOnset ? onset : 0);
+    if (opts.maxDur) src.stop(t + opts.maxDur + 0.02);
+    return true;
+  }
+
+  /** Wet layer: a blade through flesh. A falling squelch, a soft body thud and a few droplet ticks. */
+  private wet(k: number, heavy: boolean) {
+    const r = 0.9 + Math.random() * 0.2;
+    this.nz('bandpass', (heavy ? 1500 : 1900) * r, heavy ? 260 : 380, 1.6, heavy ? 0.17 : 0.11, (heavy ? 1.7 : 1.25) * k, 0, 0.002);
+    this.nz('lowpass', 700 * r, 120, 0.9, heavy ? 0.14 : 0.09, (heavy ? 0.85 : 0.55) * k, 0.006);
+    const drops = heavy ? 4 : 2;
+    for (let i = 0; i < drops; i++) {
+      this.nz('bandpass', 1400 + Math.random() * 1800, 700, 4, 0.03, 0.3 * k, 0.04 + Math.random() * 0.14, 0.002);
+    }
   }
 
   /** Quiet mountain wind (looping filtered noise with a slow swell) and the odd distant wind chime. */
@@ -123,38 +213,96 @@ class Sfx {
     const k = intensity;
     switch (name) {
       case 'swish':
-        this.nz('bandpass', 3200 * r, 700, 1.4, 0.11, 0.35 * k);
+        this.sample('whoosh', 1.35, 0.32 * k, { fromOnset: true, lp: 5000, maxDur: 0.22 });
+        this.nz('bandpass', 3200 * r, 700, 1.4, 0.11, 0.3 * k);
         break;
       case 'swishHeavy':
-        this.nz('bandpass', 2400 * r, 300, 1.2, 0.18, 0.5 * k);
+        this.sample('whoosh', 1.0, 0.42 * k, { fromOnset: true, lp: 4000, maxDur: 0.3 });
+        this.nz('bandpass', 2400 * r, 300, 1.2, 0.18, 0.42 * k);
         this.osc('sine', 220, 90, 0.15, 0.08 * k);
         break;
       case 'hit':
-        this.osc('sine', 170 * r, 55, 0.12, 0.6 * k);
-        this.nz('lowpass', 2600, 400, 0.8, 0.09, 0.5 * k);
-        this.nz('bandpass', 5000, 2000, 2, 0.04, 0.25 * k);
+        // dry (the blade) + wet (the flesh) + weight
+        this.sample('cut', 1.15, 0.28 * k, { hp: 1200, maxDur: 0.16 });
+        this.osc('sine', 170 * r, 55, 0.1, 0.5 * k);
+        this.nz('bandpass', 5200, 2200, 2, 0.035, 0.22 * k);
+        this.wet(k, false);
         break;
       case 'heavyHit':
+        this.sample('cut', 0.9, 0.36 * k, { hp: 800, maxDur: 0.22 });
         this.osc('sine', 130 * r, 40, 0.22, 0.85 * k);
-        this.osc('square', 90, 40, 0.12, 0.12 * k);
-        this.nz('lowpass', 3000, 300, 0.8, 0.16, 0.7 * k);
+        this.osc('square', 90, 40, 0.12, 0.1 * k);
+        this.nz('lowpass', 3000, 300, 0.8, 0.14, 0.5 * k);
+        this.wet(k, true);
         break;
-      case 'clang':
-      case 'block':
-        this.osc('triangle', 1250 * r, 1150, 0.22, 0.25 * k);
-        this.osc('square', 1890 * r, 1800, 0.12, 0.05 * k);
-        this.osc('triangle', 2630 * r, 2500, 0.18, 0.12 * k);
-        this.nz('highpass', 4000, 2500, 0.7, 0.07, 0.4 * k);
+      case 'flesh':
+        this.wet(k, false);
         break;
-      case 'perfect':
-        // Bright bell + metallic crack + low thump: the most important sound in the game.
-        this.osc('sine', 1760, 1740, 0.7, 0.32 * k, 0, 0.002);
-        this.osc('sine', 2637, 2600, 0.5, 0.18 * k, 0, 0.002);
-        this.osc('triangle', 3951, 3900, 0.35, 0.1 * k, 0, 0.002);
-        this.osc('triangle', 1320, 1280, 0.25, 0.25 * k);
-        this.nz('highpass', 6000, 3000, 0.5, 0.06, 0.6 * k);
-        this.osc('sine', 110, 45, 0.25, 0.7 * k);
+      case 'fleshHeavy':
+        this.wet(k, true);
         break;
+      case 'spurt':
+        // the fountain after a deathblow: a pressurized hiss that sputters out
+        for (let i = 0; i < 3; i++) this.nz('bandpass', (2600 + i * 500) * r, 900, 1.2, 0.32 - i * 0.06, (0.85 - i * 0.2) * k, i * 0.11, 0.01);
+        this.nz('lowpass', 900, 200, 0.8, 0.25, 0.4 * k, 0.02);
+        break;
+      case 'kill':
+        // the last cut: heavy wet layer, a body drop and a short low swell
+        this.wet(k, true);
+        this.osc('sine', 85 * r, 32, 0.45, 0.7 * k, 0.02);
+        this.nz('lowpass', 600, 90, 0.8, 0.35, 0.35 * k, 0.18);   // body hits the ground
+        break;
+      case 'hookThrow':
+        // chain paying out: a quick rising whir with metal ticks
+        this.nz('bandpass', 900 * r, 3200, 1.6, 0.16, 0.22 * k);
+        for (let i = 0; i < 4; i++) this.nz('highpass', 5200 + i * 300, 4000, 3, 0.015, 0.06 * k, 0.02 + i * 0.035, 0.001);
+        break;
+      case 'hookCatch':
+        // claw bites wood/stone: a hard tick and a small ring
+        this.nz('bandpass', 3800 * r, 1800, 2, 0.04, 0.7 * k, 0, 0.001);
+        this.osc('triangle', 2400 * r, 2300, 0.16, 0.12 * k, 0, 0.002);
+        this.osc('sine', 260, 120, 0.08, 0.3 * k);
+        break;
+      case 'hookZip':
+        // reeled in: rushing air and the rope's taut hum
+        this.nz('bandpass', 600 * r, 2600, 0.8, 0.3, 0.75 * k);
+        this.osc('sawtooth', 140 * r, 260, 0.28, 0.06 * k);
+        break;
+      case 'clang': {
+        // Sen's cut meets a raised guard: a mid, shorter clash
+        const s = this.sample('guard', 0.95, 0.55 * k, { maxDur: 0.3 });
+        this.osc('triangle', 1250 * r, 1150, 0.18, (s ? 0.1 : 0.25) * k);
+        this.osc('triangle', 2630 * r, 2500, 0.14, (s ? 0.05 : 0.12) * k);
+        this.nz('highpass', 4000, 2500, 0.7, 0.05, 0.3 * k);
+        break;
+      }
+      case 'block': {
+        // imperfect deflect: the same metal, lower, darker, damped; a heavier thump (it cost you)
+        const s = this.sample('block', 0.78, 0.6 * k, { lp: 3200, maxDur: 0.22 });
+        this.osc('triangle', 980 * r, 900, 0.14, (s ? 0.08 : 0.25) * k);
+        this.osc('square', 1490 * r, 1400, 0.08, 0.03 * k);
+        this.osc('sine', 150 * r, 60, 0.14, 0.5 * k);
+        this.nz('bandpass', 1800, 900, 1.2, 0.05, 0.25 * k);
+        break;
+      }
+      case 'perfect': {
+        // The most important sound in the game: a bright, clean "kin".
+        //  crack (sample transient) + inharmonic bell partials + low thump, pitched up a step per
+        //  deflect in a chain so a full string of deflects rises like a phrase.
+        const now = this.ctx.currentTime;
+        this.chain = now - this.lastDeflectAt < 1.4 ? Math.min(this.chain + 1, 5) : 0;
+        this.lastDeflectAt = now;
+        const step = Math.pow(2, [0, 2, 4, 5, 7, 9][this.chain] / 12);
+        const s = this.sample('deflect', 1.12 * step, 0.85 * k, { hp: 700 });
+        const b = 1760 * step;
+        // bell partials at inharmonic ratios (1, 2.76, 5.4): metal, not a musical note
+        this.osc('sine', b, b * 0.995, 0.75, (s ? 0.18 : 0.32) * k, 0, 0.002);
+        this.osc('sine', b * 1.5, b * 1.49, 0.45, 0.1 * k, 0, 0.002);
+        this.osc('sine', b * 2.76, b * 2.74, 0.3, 0.06 * k, 0, 0.002);
+        this.nz('highpass', 7000, 3500, 0.5, 0.04, (s ? 0.3 : 0.6) * k);
+        this.osc('sine', 110, 45, 0.22, 0.65 * k);
+        break;
+      }
       case 'counter':
         this.nz('bandpass', 1800, 200, 1, 0.25, 0.6 * k);
         this.osc('sawtooth', 300, 60, 0.25, 0.12 * k);
@@ -227,8 +375,9 @@ class Sfx {
         this.nz('bandpass', 2400, 600, 1.2, 0.3, 0.45 * k);
         break;
       case 'deflected':
-        // Sen's blade turned aside: a high scrape then a dull knock
-        this.nz('highpass', 7000, 3000, 0.9, 0.12, 0.45 * k);
+        // Sen's blade turned aside: a clash, a high scrape, then a dull knock
+        this.sample('guard', 1.05, 0.6 * k, { maxDur: 0.35 });
+        this.nz('highpass', 7000, 3000, 0.9, 0.12, 0.35 * k, 0.03);
         this.osc('triangle', 1650 * r, 1500, 0.16, 0.22 * k);
         this.osc('sine', 180, 80, 0.14, 0.45 * k);
         break;

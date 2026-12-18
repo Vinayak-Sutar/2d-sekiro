@@ -22,6 +22,7 @@ export function buildLabLevel(): LevelDef {
     spawn: { x: tx(10), y: ty(18) },
     entities: [{ type: 'dummy', x: tx(18), y: ty(18) }],
     shrines: [{ x: tx(5), y: ty(18) }],
+    anchors: [{ x: tx(13), y: ty(12) }, { x: tx(25), y: ty(8) }, { x: tx(38), y: ty(9) }, { x: tx(52), y: ty(11) }],
     signs: [],
     rooms: [{ x: 0, y: 0, w: W * TILE, h: H * TILE }],
     areas: [],

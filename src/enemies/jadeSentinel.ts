@@ -28,6 +28,7 @@ export class JadeSentinel extends Enemy {
   constructor(x: number, y: number) {
     super(x, y, 40, 74, 720);
     this.name = 'Jade Sentinel';
+    this.bleeds = false;
     this.isBoss = true;
     this.kbResist = 0.9;
     this.poiseMax = 99999;

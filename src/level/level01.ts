@@ -11,6 +11,8 @@ export interface LevelDef {
   spawn: Vec;
   entities: EntitySpawn[];
   shrines: Vec[];
+  /** grappling-hook rings */
+  anchors: Vec[];
   signs: SignDef[];
   rooms: Rect[];
   areas: AreaDef[];
@@ -28,6 +30,7 @@ const R = (x: number, y: number, w: number, h: number): Rect => ({ x: x * TILE, 
  * "Mist Temple Ascent" — one connected area, built with fills rather than a hand-typed ASCII grid.
  *
  *  Shrine Steps (low corridor) → Hollow Chimney (wall-climb shaft) → Husk Barracks →
+ *  (or, from the stairs: Crow's Roost, a grappling-hook shaft up to the Barracks) →
  *  Lantern Gallery → Bronze Thorns (pogo gap) → Shield Gate → drop → Mist Gate Arena (boss)
  */
 export function buildLevel01(): LevelDef {
@@ -46,6 +49,13 @@ export function buildLevel01(): LevelDef {
   fill(30, 31, 33, 31, '^');
   fill(38, 28, 44, 29);                 // stairs
   fill(41, 26, 44, 27);
+
+  // ── Crow's Roost: a tall shaft above the corridor's end, climbed with the hook.
+  // Rings zig-zag up it; each is in reach from the top of the previous ring's fling.
+  // At the top a ledge leads through a gap in the rock to the chimney lid and the Barracks.
+  fill(45, 3, 54, 18, '.');
+  fill(50, 8, 54, 8);                   // the top ledge
+  fill(55, 5, 55, 7, '.');              // the gap out to the chimney lid
 
   // ── Upper mass + ceiling
   fill(61, 10, W - 1, 35);
@@ -91,6 +101,16 @@ export function buildLevel01(): LevelDef {
     map,
     spawn: { x: tx(4), y: ty(30) },
     shrines: [{ x: tx(7), y: ty(30) }, { x: tx(66), y: ty(10) }, { x: tx(168), y: ty(10) }],
+    anchors: [
+      // Crow's Roost: first ring hangs from the corridor ceiling over the top of the stairs
+      { x: tx(43), y: ty(21) },
+      { x: tx(49), y: ty(16) },
+      { x: tx(46), y: ty(10.5) },
+      { x: tx(48.8), y: ty(4.5) },          // left of the top ledge, so the reel-in clears it
+      // Mist Gate arena: rings over the two platforms, to get above the Warden's shockwaves
+      { x: tx(178.5), y: ty(20) },
+      { x: tx(194.5), y: ty(20) },
+    ],
     entities: [
       { type: 'dummy', x: tx(15), y: ty(30) },
       { type: 'husk', x: tx(50), y: ty(30) },
@@ -120,6 +140,7 @@ export function buildLevel01(): LevelDef {
       { x: tx(27), y: ty(27), text: '{dash} dash: passes through attacks' },
       { x: tx(46), y: ty(25.4), text: '危 Perilous: thrust = {dash} INTO it (Mikiri)  ·  sweep = jump  ·  grab = {dash} away' },
       { x: tx(51.5), y: ty(27.2), text: 'Cling to a wall, {jump} to kick to the other  ·  zig-zag up' },
+      { x: tx(38.5), y: ty(20.9), text: 'Gold ring in reach: {hook} = grappling hook  ·  {jump} lets go' },
       { x: tx(70), y: ty(7), text: '{ripple} Ripple  ·  {bolt} Bolt  ·  {fang} Fang  ·  hold {heal} heal' },
       { x: tx(70), y: ty(4.2), text: 'After a Deflect, {attack} = Counter Strike  ·  mashing {parry} shrinks the window' },
       { x: tx(97), y: ty(7.6), text: 'Below: a masterless blade waits. Learn his rhythm' },
@@ -131,6 +152,7 @@ export function buildLevel01(): LevelDef {
     ],
     rooms: [
       R(55, 0, 7, 31),       // chimney (checked first)
+      R(44, 0, 11, 18.6),    // crow's roost (the shaft above the corridor)
       R(77, 10, 28, 11),     // sunken dojo (below the barracks floor)
       R(0, 18, 63, 14),      // shrine steps
       R(166, 15, 40, 17),    // arena
@@ -138,7 +160,8 @@ export function buildLevel01(): LevelDef {
     ],
     areas: [
       { rect: R(0, 18, 55, 14), title: 'Shrine Steps', sub: 'Mist Temple Ascent', tint: -0.4 },
-      { rect: R(55, 0, 7, 31), title: 'Hollow Chimney', sub: 'climb, little monkey', tint: -0.5 },
+      { rect: R(55, 0, 7, 31), title: 'Hollow Chimney', sub: 'climb, shinobi', tint: -0.5 },
+      { rect: R(44, 0, 11, 17), title: 'Crow’s Roost', sub: 'the hooked rope’s road', tint: -0.3 },
       { rect: R(77, 11, 28, 10), title: 'Sunken Dojo', sub: 'where a masterless blade waits', tint: 0.25 },
       { rect: R(62, 0, 38, 12), title: 'Husk Barracks', sub: '', tint: -0.1 },
       { rect: R(100, 0, 28, 12), title: 'Lantern Gallery', sub: '', tint: 0.05 },

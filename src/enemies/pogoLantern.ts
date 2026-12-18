@@ -25,6 +25,7 @@ export class PogoLantern extends Enemy {
     this.pogoTarget = true;
     this.postureMax = 0;
     this.name = 'Lantern';
+    this.bleeds = false;
     this.qiDrop = 0;
     let cy = this.y;
     while (cy > 0 && !w.map.solidAt(this.cx, cy)) cy -= 8;

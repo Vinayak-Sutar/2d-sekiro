@@ -13,6 +13,7 @@ A hand-drawn ink Metroidvania prototype built in TypeScript and Canvas 2D. It's 
 | Attack | Left click / J | X |
 | Deflect (tap) · Guard (hold) | Right click / L | RB |
 | Dash · Mikiri (dash into a 危 thrust) | Shift | B |
+| Grappling hook (at a gold ring) | G | LT |
 | Skills | Q / E / R · hold F to heal | Y (+ direction) · LB |
 | Pause · Mute | Esc · M | Start |
 
@@ -21,7 +22,7 @@ A hand-drawn ink Metroidvania prototype built in TypeScript and Canvas 2D. It's 
 Open the link on your phone and hold it **sideways**. Touch controls appear by themselves.
 
 - **Left thumb:** touch anywhere on the left half to get a floating stick. Push up or down to aim.
-- **Right thumb:** 斬 Strike · 弾 Deflect (hold to guard) · 跳 Jump · 疾 Dash. The skills 焔 Bolt, 震 Ripple and 牙 Fang sit above them; 息 Heal is on the left.
+- **Right thumb:** 斬 Strike · 弾 Deflect (hold to guard) · 跳 Jump · 疾 Dash. The skills 焔 Bolt, 震 Ripple and 牙 Fang sit above them; 息 Heal is on the left. 鉤 Hook appears left of Jump when a hook ring is in reach.
 - **Rolling between buttons:** you can slide your thumb from Strike to Deflect without lifting it.
 - **Cues on the buttons:**
   - Dash flashes red ("MIKIRI") when a 危 thrust is coming.
@@ -38,3 +39,6 @@ npm run dev
 ```
 
 See `DESIGN.md` for the combat rules and tuning.
+
+## Credits
+Blade clash and swing samples: "20 Sword Sound Effects (Attacks and Clashes)" by StarNinjas on [OpenGameArt](https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes), CC0. All other sounds are synthesized in code.

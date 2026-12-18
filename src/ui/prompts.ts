@@ -5,15 +5,15 @@ import type { World } from '../world';
 const GLYPHS: Record<Device, Partial<Record<Action, string>>> = {
   keyboard: {
     left: 'A', right: 'D', up: 'W', down: 'S', jump: 'Space', attack: 'L-Click', parry: 'R-Click', dash: 'Shift',
-    skill: 'I', heal: 'F', ripple: 'E', bolt: 'Q', fang: 'R', pause: 'Esc', debug: 'F1',
+    skill: 'I', heal: 'F', ripple: 'E', bolt: 'Q', fang: 'R', hook: 'G', pause: 'Esc', debug: 'F1',
   },
   gamepad: {
     left: '◀', right: '▶', up: '▲', down: '▼', jump: 'A', attack: 'X', parry: 'RB', dash: 'B',
-    skill: 'Y', heal: 'LB', ripple: 'Y+▼', bolt: 'Y', fang: 'Y+▲', pause: 'Start', debug: 'Select',
+    skill: 'Y', heal: 'LB', ripple: 'Y+▼', bolt: 'Y', fang: 'Y+▲', hook: 'LT', pause: 'Start', debug: 'Select',
   },
   touch: {
     left: '◀', right: '▶', up: 'stick ▲', down: 'stick ▼', jump: 'Jump', attack: 'Strike', parry: 'Deflect', dash: 'Dash',
-    skill: 'Skill', heal: 'Heal', ripple: 'Ripple', bolt: 'Bolt', fang: 'Fang', pause: '❚❚', debug: '—',
+    skill: 'Skill', heal: 'Heal', ripple: 'Ripple', bolt: 'Bolt', fang: 'Fang', hook: 'Hook', pause: '❚❚', debug: '—',
   },
 };
 

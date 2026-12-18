@@ -16,6 +16,7 @@ export class Dummy extends Enemy {
   constructor(x: number, y: number) {
     super(x, y, 18, 40, 9999);
     this.name = 'Training Post';
+    this.bleeds = false;
     this.kbResist = 1;
     this.poiseMax = 99999;
     this.qiDrop = 0;
