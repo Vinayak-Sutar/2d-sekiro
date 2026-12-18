@@ -1,0 +1,180 @@
+import { TextPop } from './render/fx';
+import './skills'; // registers every skill module
+import { input } from './core/input';
+import { sfx } from './core/audio';
+import { runLoop } from './core/loop';
+import { World } from './world';
+import { buildLevel01 } from './level/level01';
+import { Parallax } from './render/parallax';
+import { Paper } from './render/paper';
+import { drawHud } from './ui/hud';
+import { drawPromptLine, drawSigns } from './ui/prompts';
+import { Debug } from './ui/debug';
+
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d')!;
+const VIEW_H = 360;
+const MAX_VIEW_W = 760;
+const FONT = '"Palatino Linotype", "Book Antiqua", Georgia, serif';
+
+let world = new World(buildLevel01());
+const parallax = new Parallax();
+const paper = new Paper(ctx);
+const debug = new Debug();
+type Mode = 'title' | 'play' | 'pause';
+let mode: Mode = 'title';
+let titleT = 0;
+
+input.onGesture(() => sfx.init());
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM' && !e.repeat) {
+    const m = sfx.toggleMute();
+    world?.fx.push(new TextPop(world.player.cx, world.player.y - 10, m ? 'Sound off' : 'Sound on', '#f1e4c2', 8, 0.8));
+  }
+});
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(window.innerWidth * dpr);
+  canvas.height = Math.floor(window.innerHeight * dpr);
+}
+window.addEventListener('resize', resize);
+resize();
+canvas.focus();
+
+// expose for debugging in the console
+const perf = { renderMs: 0, stepMs: 0 };
+(window as unknown as { game: object }).game = { world: () => world, input, perf, sfx };
+
+function step() {
+  input.poll();
+  if (input.pressed('debug')) debug.toggle();
+  if (mode === 'title') {
+    if (input.anyPressed) {
+      input.anyPressed = false;
+      sfx.init();
+      mode = 'play';
+      input.clearBuffers();
+    }
+    return;
+  }
+  if (input.pressed('pause')) {
+    mode = mode === 'pause' ? 'play' : 'pause';
+    input.clearBuffers();
+    return;
+  }
+  if (mode === 'pause') return;
+  if (world.step()) input.tick();
+}
+
+function render(alpha: number, realDt: number) {
+  debug.tick(realDt);
+  titleT += realDt;
+  const W = canvas.width, H = canvas.height;
+  const S = H / VIEW_H;
+  const viewW = Math.min(W / S, MAX_VIEW_W);
+  const offX = (W - viewW * S) / 2;
+  world.camera.viewW = viewW;
+  world.camera.viewH = VIEW_H;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0e0c0b';
+  ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(S, 0, 0, S, offX, 0);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, viewW, VIEW_H);
+  ctx.clip();
+
+  parallax.draw(ctx, world.camera, viewW, VIEW_H, mode === 'play' ? realDt : 0, world.tint);
+  world.draw(ctx, mode === 'play' ? alpha : 1, (c) => debug.drawWorld(c, world), (c) => drawSigns(c, world));
+
+  if (world.flashA > 0) {
+    ctx.globalAlpha = world.flashA;
+    ctx.fillStyle = world.flashColor;
+    ctx.fillRect(0, 0, viewW, VIEW_H);
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  paper.draw(ctx, W, H);
+
+  ctx.setTransform(S, 0, 0, S, offX, 0);
+  if (mode !== 'title') drawHud(ctx, world, viewW, VIEW_H);
+  debug.drawScreen(ctx, world, viewW);
+
+  if (mode === 'title') drawTitle(viewW);
+  if (mode === 'pause') drawPause(viewW);
+}
+
+function drawTitle(viewW: number) {
+  ctx.fillStyle = 'rgba(14,12,11,0.45)';
+  ctx.fillRect(0, 0, viewW, VIEW_H);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `italic 46px ${FONT}`;
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#16120f';
+  ctx.strokeText('Ink & Ember', viewW / 2, 140);
+  ctx.fillStyle = '#f3e7cc';
+  ctx.fillText('Ink & Ember', viewW / 2, 140);
+  ctx.fillStyle = '#c2352b';
+  ctx.fillRect(viewW / 2 - 90, 152, 180, 3);
+  ctx.font = `italic 11px ${FONT}`;
+  ctx.fillStyle = '#e9d9b4';
+  ctx.fillText('a monkey’s blade — combat prototype', viewW / 2, 172);
+  ctx.globalAlpha = 0.6 + Math.sin(titleT * 3) * 0.35;
+  ctx.font = `italic 12px ${FONT}`;
+  ctx.fillText('press any key or button', viewW / 2, 230);
+  ctx.globalAlpha = 1;
+  ctx.font = `9px ${FONT}`;
+  ctx.fillStyle = 'rgba(233,217,180,0.7)';
+  ctx.fillText('keyboard + mouse or controller · Esc / Start pauses and shows controls · M mutes · F1 debug & live tuning', viewW / 2, 330);
+}
+
+function drawPause(viewW: number) {
+  ctx.fillStyle = 'rgba(14,12,11,0.72)';
+  ctx.fillRect(0, 0, viewW, VIEW_H);
+  ctx.textAlign = 'center';
+  ctx.font = `italic 24px ${FONT}`;
+  ctx.fillStyle = '#f3e7cc';
+  ctx.fillText('Paused', viewW / 2, 60);
+  const rows: [string, string, string][] = [
+    ['Move', 'A/D or ←/→', 'Left stick / D-pad'],
+    ['Jump (hold = higher)', 'Space / K / Z', 'A'],
+    ['Attack (W/S to aim; above a lantern = bounce)', 'Left click / J', 'X'],
+    ['Deflect (tap at the glint) · Guard (hold)', 'Right click / L', 'RB or LT'],
+    ['Dash (i-frames)', 'Shift / V', 'B or RT'],
+    ['Ember Bolt · 1 Qi', 'Q', 'Y'],
+    ['Earth Ripple · 2 Qi', 'E', 'Y + ↓'],
+    ['Rising Fang · 1 Qi', 'R', 'Y + ↑'],
+    ['Heal (hold, 2 Qi)', 'F', 'LB'],
+    ['Counter (after a deflect) · Deathblow (posture broken)', 'Attack', 'X'],
+    ['危 Mikiri: dash INTO a thrust · jump a sweep · dodge a grab', 'Shift', 'B'],
+    ['Wall cling / climb', 'hold toward wall + Jump', 'same'],
+    ['Drop through platform', '↓ + Jump', '↓ + A'],
+    ['Pause · Debug · Mute', 'Esc · F1 · M', 'Start · Select'],
+  ];
+  ctx.font = `bold 9px ${FONT}`;
+  ctx.fillStyle = '#e8b04a';
+  ctx.textAlign = 'left';
+  const x0 = viewW / 2 - 250;
+  ctx.fillText('Action', x0, 90); ctx.fillText('Keyboard', x0 + 260, 90); ctx.fillText('Controller', x0 + 390, 90);
+  ctx.font = `italic 9px ${FONT}`;
+  rows.forEach(([a, k, g], i) => {
+    const y = 108 + i * 17;
+    ctx.fillStyle = '#e9d9b4';
+    ctx.fillText(a, x0, y);
+    ctx.fillStyle = '#f3e7cc';
+    ctx.fillText(k, x0 + 260, y);
+    ctx.fillText(g, x0 + 390, y);
+  });
+  ctx.textAlign = 'center';
+  drawPromptLine(ctx, viewW / 2, 320, 'press {pause} to resume', 10, '#e9d9b4');
+}
+
+runLoop({
+  timeScale: (realDt) => (mode === 'play' ? world.time.update(realDt) : 1),
+  step: () => { const t = performance.now(); step(); perf.stepMs = perf.stepMs * 0.9 + (performance.now() - t) * 0.1; },
+  render: (a, dt) => { const t = performance.now(); render(a, dt); perf.renderMs = perf.renderMs * 0.9 + (performance.now() - t) * 0.1; },
+});

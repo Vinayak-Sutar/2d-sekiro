@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ink &amp; Ember — Character Lab</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0e0c0b; overflow: hidden; font: 12px/1.35 "Palatino Linotype", Georgia, serif; }
+      canvas#game { display: block; width: calc(100vw - 260px); height: 100vh; outline: none; }
+      body.bare canvas#game { width: 100vw; }
+      body.bare #panel { display: none; }
+      #hint { position: fixed; left: 10px; bottom: 8px; color: rgba(240,225,190,0.6); font-size: 11px; pointer-events: none; }
+      #panel {
+        position: fixed; top: 0; right: 0; width: 260px; height: 100vh; overflow-y: auto; box-sizing: border-box;
+        background: #17120f; color: #e9d9b4; border-left: 1px solid #3c332b; padding: 12px 14px 20px;
+      }
+      #panel h1 { font-size: 17px; font-style: italic; margin: 0 0 2px; color: #f3e7cc; font-weight: normal; }
+      #panel h2 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #e8a74a; margin: 16px 0 6px; font-weight: normal; }
+      #panel p { margin: 0 0 6px; color: #b9a988; font-size: 11px; }
+      .row { display: flex; flex-wrap: wrap; gap: 4px; }
+      button {
+        background: #2a221c; color: #efe0bf; border: 1px solid #4a3f35; border-radius: 4px;
+        padding: 4px 8px; font: inherit; font-size: 11px; cursor: pointer;
+      }
+      button:hover { border-color: #8a6f4f; }
+      button.on { background: #a92218; border-color: #d0503d; color: #fff; }
+      label.slider { display: grid; grid-template-columns: 78px 1fr 34px; align-items: center; gap: 6px; margin: 4px 0; font-size: 11px; }
+      label.slider input { width: 100%; accent-color: #c3402c; }
+      label.slider span { text-align: right; color: #f3e7cc; font-family: Consolas, monospace; font-size: 10px; }
+      label.check { display: flex; gap: 6px; align-items: center; margin: 3px 0; font-size: 11px; }
+      kbd { background: #2a221c; border: 1px solid #4a3f35; border-radius: 3px; padding: 0 4px; font-size: 10px; color: #f3e7cc; }
+      .keys { font-size: 11px; color: #b9a988; line-height: 1.7; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+    <div id="panel"></div>
+    <div id="hint">H: hide / show panel</div>
+    <script type="module" src="/src/lab/lab.ts"></script>
+  </body>
+</html>

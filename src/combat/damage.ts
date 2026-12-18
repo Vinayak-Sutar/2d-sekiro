@@ -1,0 +1,104 @@
+import { T } from '../tuning';
+import { rand } from '../core/math';
+import { sfx } from '../core/audio';
+import { input } from '../core/input';
+import { Hitbox } from './hitbox';
+import { perfectParry, blockHit } from './parry';
+import { CustomFx, HitSpark, TextPop } from '../render/fx';
+import { CREAM, GOLD, INK, VERMILION } from '../render/particles';
+import type { World } from '../world';
+import type { Enemy } from '../enemies/enemy';
+
+export type DefenseResult = 'perfect' | 'block' | 'hit' | 'ignored';
+
+/** An enemy attack touches Sen: parry window → perfect / block, else damage. */
+export function enemyHitsPlayer(w: World, hb: Hitbox): DefenseResult {
+  const p = w.player;
+  if (p.state === 'dead' || p.hazardT > 0) return 'ignored';
+  const dir = Math.sign(p.cx - hb.srcX) || -p.facing; // attacker → player
+  const owner = hb.owner as Enemy | null;
+  // Mikiri Counter: dash *into* a perilous thrust and step on the blade
+  if (hb.perilous === 'thrust' && (p.state === 'mikiri' || (p.state === 'dash' && p.dashDir === -dir))) {
+    if (p.state !== 'mikiri') p.startMikiri(w, owner && typeof owner.addPosture === 'function' ? owner : null, dir);
+    return 'perfect';
+  }
+  const win = p.parryWindow();
+  if (win) {
+    // a thrust can still be deflected with perfect timing; sweeps and grabs never
+    const deflectable = hb.parryable && hb.perilous !== 'sweep' && hb.perilous !== 'grab';
+    if (win === 'perfect' && deflectable) { perfectParry(w, hb, dir); return 'perfect'; }
+    if (!hb.unblockable && !hb.perilous) { blockHit(w, hb, dir); return 'block'; }
+  }
+  if (p.iframes > 0) return 'ignored';
+  p.hurt(w, hb.damage, dir);
+  if (hb.perilous === 'grab' && owner && typeof owner.onGrab === 'function') owner.onGrab(w);
+  return 'hit';
+}
+
+/** Sen's attack touches an enemy. */
+export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
+  const p = w.player;
+  const res = e.receiveHit(hb, w);
+  const c = e.center();
+  const dir = Math.sign(c.x - hb.srcX) || p.facing;
+  const heavy = hb.kind === 'heavy' || hb.kind === 'counter' || hb.kind === 'ripple' || hb.damage >= 20;
+
+  if (res === 'hit') {
+    w.time.stop(hb.hitstop);
+    w.camera.addTrauma(hb.shake);
+    const hx = c.x - dir * 4 + rand(-3, 3), hy = c.y + rand(-6, 6);
+    w.particles.ink(hx, hy, dir, -0.25, heavy ? 16 : 9, INK, heavy ? 360 : 260);
+    w.particles.ink(hx, hy, dir, -0.4, heavy ? 6 : 3, VERMILION, 240);
+    w.particles.sparks(hx, hy, heavy ? 10 : 5, CREAM, dir > 0 ? 0 : Math.PI, 1.4, 360);
+    w.fx.push(new HitSpark(hx, hy, heavy ? 24 : 16, 0.14, CREAM));
+    // a quick white "cut" line across the target
+    const ang = rand(-0.6, 0.6) + (hb.kind === 'pogo' ? Math.PI / 2 : 0);
+    w.fx.push(new CustomFx(0.12, (ctx, k) => {
+      const L = (heavy ? 34 : 24) * (1 - k * 0.3);
+      ctx.strokeStyle = CREAM;
+      ctx.lineWidth = (heavy ? 3.2 : 2.2) * (1 - k);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hx - Math.cos(ang) * L, hy - Math.sin(ang) * L);
+      ctx.lineTo(hx + Math.cos(ang) * L, hy + Math.sin(ang) * L);
+      ctx.stroke();
+    }));
+    sfx.play(heavy ? 'heavyHit' : 'hit');
+    p.gainQi(hb.qi >= 0 ? hb.qi : T.qiPerHit);
+    input.rumble(heavy ? 110 : 50, heavy ? 0.5 : 0.25, heavy ? 0.6 : 0.15);
+    // Hollow-Knight-style recoil keeps Sen from sliding into the target
+    if ((hb.kind === 'slash' || hb.kind === 'heavy') && p.state === 'attack') p.vx -= dir * (p.onGround ? 70 : 110);
+  } else if (res === 'blocked') {
+    w.time.stop(4);
+    w.camera.addTrauma(0.12);
+    w.particles.sparks(c.x - dir * 12, c.y, 12, GOLD, dir > 0 ? Math.PI : 0, 1.5, 380);
+    w.fx.push(new HitSpark(c.x - dir * 12, c.y, 15, 0.12, GOLD));
+    sfx.play('clang', 0.8);
+    if (hb.kind !== 'pogo') p.vx = -dir * 240;
+  } else if (res === 'deflected') {
+    // the enemy turned Sen's blade: the price of swinging into a raised guard
+    w.time.stop(7);
+    w.camera.addTrauma(0.22);
+    const sx = c.x - dir * 10, sy = c.y - 4;
+    w.particles.sparks(sx, sy, 16, GOLD, dir > 0 ? Math.PI : 0, 1.8, 420);
+    w.fx.push(new HitSpark(sx, sy, 20, 0.16, '#fff6d8'));
+    w.fx.push(new TextPop(c.x, e.y - 6, 'Deflected', '#ff9a6a', 8, 0.6));
+    sfx.play('deflected');
+    input.rumble(120, 0.5, 0.5);
+    p.onDeflected(w, -dir);
+  } else if (res === 'pogo') {
+    w.time.stop(2);
+    w.particles.sparks(c.x, c.y - 4, 8, GOLD, -Math.PI / 2, 1.8, 260);
+    w.fx.push(new HitSpark(c.x, c.y - 4, 12, 0.1, GOLD));
+  }
+  // jump kick: striking a sweeping enemy from above is a big posture blow
+  if (!p.onGround && e.perilous === 'sweep' && e.perilousT < 70 && !e.kickTaken && (res === 'hit' || res === 'pogo' || res === 'blocked')) {
+    e.kickTaken = true;
+    e.addPosture(w, e.postureMax * T.jumpKickPosture);
+    w.fx.push(new TextPop(e.cx, e.y - 10, 'Jump Kick', GOLD, 9, 0.7));
+    sfx.play('mikiri', 0.7);
+  }
+  if (e.pogoTarget && res === 'pogo') p.pogo(w, e.y - T.lanternApex);
+  else if (hb.kind === 'pogo' && res !== 'immune') p.pogo(w);
+  if (res !== 'immune') hb.onHit?.(e, w);
+}

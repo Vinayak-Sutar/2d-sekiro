@@ -1,0 +1,140 @@
+import { Rect, Vec } from '../core/math';
+import { TileMap, TILE } from '../physics/tilemap';
+
+export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni';
+export interface EntitySpawn { type: SpawnType; x: number; y: number }
+export interface SignDef { x: number; y: number; text: string }
+export interface AreaDef { rect: Rect; title: string; sub: string; tint: number }
+
+export interface LevelDef {
+  map: TileMap;
+  spawn: Vec;
+  entities: EntitySpawn[];
+  shrines: Vec[];
+  signs: SignDef[];
+  rooms: Rect[];
+  areas: AreaDef[];
+  arena: Rect;
+}
+
+const W = 210, H = 36;
+const tx = (t: number) => (t + 0.5) * TILE;      // tile centre x
+const ty = (t: number) => t * TILE;              // tile top y (= feet y when standing on row t)
+/** Lanterns hang just above head height over the row-10 floor: jump, then strike down. */
+const LANTERN_Y = ty(10) - 44;
+const R = (x: number, y: number, w: number, h: number): Rect => ({ x: x * TILE, y: y * TILE, w: w * TILE, h: h * TILE });
+
+/**
+ * "Mist Temple Ascent" — one connected area, built with fills rather than a hand-typed ASCII grid.
+ *
+ *  Shrine Steps (low corridor) → Hollow Chimney (wall-climb shaft) → Husk Barracks →
+ *  Lantern Gallery → Bronze Thorns (pogo gap) → Shield Gate → drop → Mist Gate Arena (boss)
+ */
+export function buildLevel01(): LevelDef {
+  const g: string[][] = Array.from({ length: H }, () => Array(W).fill('.'));
+  const fill = (x0: number, y0: number, x1: number, y1: number, c = '#') => {
+    for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++)
+      for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) g[y][x] = c;
+  };
+
+  // ── Shrine Steps: low corridor (rows 19-29, floor at row 30)
+  fill(0, 0, 1, 35);
+  fill(0, 0, 55, 18);
+  fill(0, 30, 62, 35);
+  fill(20, 28, 23, 29);                 // first step
+  fill(30, 30, 33, 31, '.');            // spike pit
+  fill(30, 31, 33, 31, '^');
+  fill(38, 28, 44, 29);                 // stairs
+  fill(41, 26, 44, 27);
+
+  // ── Upper mass + ceiling
+  fill(61, 10, W - 1, 35);
+  fill(56, 0, W - 1, 0);
+
+  // ── Hollow Chimney (interior x56-60) — ledges to rest on, a lid to stand on at the top
+  // A 3-tile shaft (x57-59): narrow enough that every wall-kick lands on the opposite wall
+  // near the top of its arc, so the climb is one rhythm of kick → cling → kick.
+  fill(56, 11, 56, 26);                 // left wall; the gap below it (rows 27-29) is the way in
+  fill(60, 11, 60, 29);                 // right wall
+  fill(57, 19, 58, 19, '=');            // one rest ledge halfway up (one-way: kicks pass through it)
+  fill(56, 10, 60, 10, '=');            // lid: hop up through it into the Barracks
+
+  // ── Husk Barracks
+  fill(74, 6, 78, 6, '=');
+  fill(87, 6, 91, 6, '=');
+
+  // ── Lantern Gallery
+  fill(106, 8, 109, 9);
+  fill(116, 6, 119, 6, '=');
+
+  // ── Bronze Thorns: spike gap crossed by pogo-ing hanging lanterns
+  fill(130, 10, 144, 11, '.');
+  fill(130, 11, 144, 11, '^');
+
+  // ── Shield Gate → drop shaft → arena
+  fill(176, 1, W - 1, 9);
+  fill(172, 10, 175, 17, '.');
+  fill(168, 18, 204, 29, '.');
+  fill(172, 16, 175, 16, 'G');
+  fill(177, 25, 180, 25, '=');
+  fill(193, 25, 196, 25, '=');
+
+  const map = TileMap.fromRows(g.map((r) => r.join('')));
+
+  return {
+    map,
+    spawn: { x: tx(4), y: ty(30) },
+    shrines: [{ x: tx(7), y: ty(30) }, { x: tx(66), y: ty(10) }, { x: tx(168), y: ty(10) }],
+    entities: [
+      { type: 'dummy', x: tx(15), y: ty(30) },
+      { type: 'husk', x: tx(50), y: ty(30) },
+      { type: 'husk', x: tx(75), y: ty(10) },
+      { type: 'spear', x: tx(85), y: ty(10) },
+      { type: 'ronin', x: tx(96), y: ty(10) },
+      { type: 'archer', x: tx(113), y: 150 },
+      { type: 'shadow', x: tx(114), y: ty(10) },
+      { type: 'archer', x: tx(121), y: 128 },
+      // lantern y = its bottom edge. All hang at one height, spaced along the natural bounce arc.
+      // The first one hangs over solid floor so the bounce can be learned without risk.
+      // spacing = one bounce arc at run speed (3.75 tiles with T.lanternApex 120)
+      { type: 'lantern', x: tx(125.75), y: LANTERN_Y },
+      { type: 'lantern', x: tx(129.5), y: LANTERN_Y },
+      { type: 'lantern', x: tx(133.25), y: LANTERN_Y },
+      { type: 'lantern', x: tx(137), y: LANTERN_Y },
+      { type: 'lantern', x: tx(140.75), y: LANTERN_Y },
+      { type: 'oni', x: tx(154), y: ty(10) },
+      { type: 'brute', x: tx(164), y: ty(10) },
+      { type: 'sentinel', x: tx(196), y: ty(30) },
+    ],
+    signs: [
+      { x: tx(8), y: ty(27), text: '{left}{right} move  ·  {jump} jump (hold = higher)' },
+      { x: tx(17), y: ty(25.6), text: '{parry} as the blade glints = Deflect  ·  hold {parry} = Guard (costs posture)' },
+      { x: tx(36), y: ty(24.8), text: 'Spamming {attack} into a guard gets deflected. Fill the posture bar, then {attack} = Deathblow' },
+      { x: tx(27), y: ty(27), text: '{dash} dash: passes through attacks' },
+      { x: tx(46), y: ty(25.4), text: '危 Perilous: thrust = {dash} INTO it (Mikiri)  ·  sweep = jump  ·  grab = {dash} away' },
+      { x: tx(51.5), y: ty(27.2), text: 'Cling to a wall, {jump} to kick to the other  ·  zig-zag up' },
+      { x: tx(70), y: ty(7), text: '{ripple} Ripple  ·  {bolt} Bolt  ·  {fang} Fang  ·  hold {heal} heal' },
+      { x: tx(70), y: ty(4.2), text: 'After a Deflect, {attack} = Counter Strike  ·  mashing {parry} shrinks the window' },
+      { x: tx(102), y: ty(7), text: 'Perfect-parry lantern fire to send it back' },
+      { x: tx(124), y: ty(6.4), text: 'Jump above a lantern, then {attack} to bounce off it' },
+      { x: tx(149), y: ty(6.6), text: 'Hitting the Oni does not make it flinch. Deflect its club; jump its stomp; never let it grab you' },
+      { x: tx(165), y: ty(7), text: 'Below: the Mist Gate and its Warden' },
+    ],
+    rooms: [
+      R(55, 0, 7, 31),       // chimney (checked first)
+      R(0, 18, 63, 14),      // shrine steps
+      R(166, 15, 40, 17),    // arena
+      R(55, 0, 122, 14),     // upper halls
+    ],
+    areas: [
+      { rect: R(0, 18, 55, 14), title: 'Shrine Steps', sub: 'Mist Temple Ascent', tint: -0.4 },
+      { rect: R(55, 0, 7, 31), title: 'Hollow Chimney', sub: 'climb, little monkey', tint: -0.5 },
+      { rect: R(62, 0, 38, 12), title: 'Husk Barracks', sub: '', tint: -0.1 },
+      { rect: R(100, 0, 28, 12), title: 'Lantern Gallery', sub: '', tint: 0.05 },
+      { rect: R(128, 0, 20, 12), title: 'Bronze Thorns', sub: '', tint: 0 },
+      { rect: R(148, 0, 28, 12), title: 'Shield Gate', sub: '', tint: 0.1 },
+      { rect: R(166, 13, 40, 19), title: 'Mist Gate', sub: '', tint: 0.55 },
+    ],
+    arena: R(168, 19, 37, 11),
+  };
+}

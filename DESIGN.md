@@ -1,0 +1,211 @@
+# Ink & Ember — combat prototype
+
+A small 2D action-platformer slice about **Sen**, a macaque swordsman, climbing the Mist Temple.
+Everything is drawn in code (no image assets). The game uses TypeScript, Vite and Canvas 2D.
+
+```powershell
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # static build in dist/
+npm run typecheck
+```
+
+## Controls
+
+| Action | Keyboard | Controller (standard mapping) |
+|---|---|---|
+| Move / aim | WASD · Arrows | Left stick · D-pad |
+| Jump (hold = higher) | Space · K · Z | A / Cross |
+| Attack (W/S aim; in the air above a lantern or spikes it strikes down automatically) | **Left click** · J | X / Square |
+| Parry | **Right click** · L | RB / R1 · LT |
+| Dash | Shift · V | B / Circle · RT |
+| Ember Bolt | **Q** | Y / Triangle |
+| Earth Ripple | **E** | Y + Down |
+| Rising Fang | **R** | Y + Up |
+| Heal (hold) | **F** · U | LB / L1 |
+| Pause | Esc · P | Start |
+| Mute | M | — |
+| Debug + live tuning | F1 · \` | Back / Select |
+
+On keyboard and mouse, each skill has its own key, so your left hand stays on WASD and your right hand on the mouse. On a controller, skills stay on Y plus a direction. The old keyboard scheme (I plus a direction) still works.
+
+The on-screen prompts switch to the last device you used.
+
+## The combat loop
+
+1. **Read the tell.**
+   - A white **glint**, with the windup sound, means the attack can be parried.
+   - A **red aura** means it can't be parried: dash through it or jump over it.
+   - **One beat for every enemy:** the glint always comes 20 frames (⅓ s) before contact, and a thin ring closes on the blade at the moment of impact. Enemies step into their swings, so you see the blade come in rather than having it land from point blank. The beat is set by `T.parryCueLead` and implemented by `Enemy.telegraph()` / `drawCue()`.
+2. **Parry.**
+   - Pressing parry opens a **perfect window of 10 frames** (~167 ms), then a block window that lasts until frame 24.
+   - **In practice:** press 11–20 frames after the glint. Pressing as a reflex to the glint lands right in that window.
+   - **Mashing is punished:** pressing again within 36 frames of a parry that caught nothing shrinks the perfect window to 5 frames.
+   - A **block** costs posture, not health (see Posture below).
+   - A **perfect parry** costs 0 damage. It also:
+     - causes hitstop, a flash, 0.3× slow motion and rumble;
+     - gives **+1 Qi**;
+     - staggers the enemy and sends projectiles back.
+   - A parry that catches nothing has 15 frames of recovery.
+   - A perfect parry pushes both fighters apart a little, which leaves room for the counter.
+3. **Punish.** Attacking within 24 frames of a perfect parry triggers **Counter Strike**: a free dash-through slash for 45 damage.
+4. **Spend Qi** on skills. Normal hits build Qi slowly (0.25 per hit), parries fast.
+
+Every attack has its frame data (startup, active and recovery frames) in `src/player/combat.ts`. Jump, dash and parry can cancel the recovery after an attack, and attack presses are buffered for 9 frames.
+
+**Weight, souls-style:**
+- **Anticipation:** each slash has a readable wind-up of 7–13 frames, in which Sen plants his feet.
+- **Strike:** fast, and Sen steps into it. The lunge happens on the strike frame, not when you press the button.
+- **Commitment:** a follow-through of 15–24 frames.
+- **Poses:** the hand-keyed poses play on a remapped timeline (`keyedTime`). The pull-back is quick, then the coil holds. The strike keeps its exact speed, and the follow-through eases out.
+- **Air attacks:** steering drops to 45% while swinging.
+
+## Posture: the Sekiro layer
+
+There is no stamina bar. **Posture** is what stops you spamming, on both sides.
+
+**Enemies**
+- Every enemy has a posture bar under its health bar. It grows from the centre and turns red as it fills.
+- **Deflects** fill it most (`enemyDeflectPostureMult`). Hits that land fill it a little (`hitPostureMult`). A **Mikiri** fills 30% and a **jump kick** 25%.
+- Posture recovers after a short pause, and **more slowly at low health**. Wounding a foe makes breaking it easier.
+- **Full posture = broken.** It kneels for about 2 s with a red seal, and **Attack** performs a **Deathblow**.
+  - The Jade Sentinel has **two Deathblow marks**. The first cracks it into phase 2.
+  - Duelists (Ronin, Oni, Sentinel) shrug off chip damage (`vitalityMult`): you win by posture, not by trading blows.
+
+**Spam is answered**
+- Swinging at an enemy that can guard builds its guard odds with every hit. It **blocks**, then **deflects**: Sen recoils (posture +22) and eats a counter.
+- Getting hit mid-swing is a **counter-hit** (×1.4 damage).
+- Mashing parry shrinks the deflect window (10 → 5 frames).
+
+**Sen**
+- Sen has a posture bar over his head.
+- **Hold** parry to guard. A block costs no health but adds posture (damage × 1.6).
+- Full posture means a **guard break**: about 1 s of helpless stagger.
+- A timed **deflect** costs little posture and never breaks you.
+- A held guard re-raises on its own after any interruption. Tap again while guarding to deflect the next blow.
+
+**危 Perilous attacks** (red kanji, warning tone, red aura) cannot be guarded:
+
+| Kind | Answer | Reward |
+|---|---|---|
+| Thrust | **Dash toward it** (Shift / B) any time from about 0.25 s after the 危 until the lunge lands: the Mikiri Counter fires as soon as Sen reaches the enemy (`mikiriFrom/Until/Reach`). A perfectly timed deflect also works. The Training Post's every 3rd attack is a slow 危 thrust for practice | Enemy posture +30%, stagger, counter window |
+| Sweep | **Jump** | Striking it from above while it sweeps = Jump Kick, posture +25% |
+| Grab | **Dash away** or through | The Oni Monk lifts and slams Sen for 26 |
+
+## Enemy roster
+
+| Enemy | Where | What it tests |
+|---|---|---|
+| Training Post | Shrine Steps | Deflect the swing; every third attack is a slow 危 thrust to practise the Mikiri. It guards and then deflects spam. It never dies, so you can practise Deathblows |
+| Husk | Shrine / Barracks | Basic deflect; a quick counter-cut if it deflects you; perilous thrust (Mikiri) |
+| **Spearman** | Barracks | Reach: poke and a fast double poke; perilous lunge (Mikiri) and low reap (jump). Backs off when crowded |
+| **Ronin** | Barracks | The pure duel: guard stance, three-cut string with a **delayed third cut**, counter after deflecting you, perilous thrust and sweep. Deflecting the third cut staggers it |
+| Lantern Archer | Gallery | Deflect orbs back |
+| **Shadow** | Gallery | Shuriken fans (deflect them back); smoke-vanish → reappears **behind** you to stab; flees after. Fragile |
+| **Oni Monk** | Shield Gate | Super armour; club string → delayed overhead crash (deflect = reel); perilous grab and ground-wave stomp. Win by deflecting |
+| Shield Brute | Shield Gate | Shield blocks cost it posture; perilous charge-grab |
+| Jade Sentinel | Mist Gate | Boss: guards and deflects spam; posture bar on the HUD; two Deathblow marks |
+
+The Character Lab (`lab.html`) has a **Dojo** row that spawns any foe next to Sen, plus an Invincible toggle.
+
+## Skills (`src/skills/`)
+
+| Input | Skill | Qi | Notes |
+|---|---|---|---|
+| E · Skill + Down | **Earth Ripple** | 2 | Sen plants the dao. Two stone waves go each way for 6 tiles and stop at walls and ledges. In the air it becomes a dive followed by the ripple. Passes under the Shield Brute's shield. |
+| Q · Skill (neutral/side) | **Ember Bolt** | 1 | A talisman dart that pierces 1 enemy. Sen hovers briefly if it's cast in the air. |
+| R · Skill + Up | **Rising Fang** | 1 | An upward spinning slash that hits repeatedly. Once per airtime. |
+| Hold F · Hold Heal | **Qi Breath** | 2 | Heals 30 HP when the channel finishes. A hit interrupts it. Can be chained. |
+| Attack after a perfect parry | **Counter Strike** | 0 | Dash-through slash. |
+
+### Adding a skill
+1. Create `src/skills/mySkill.ts`. Implement `SkillDef` (see `skill.ts`): `start`, an `update` that returns `true` when the skill is done, and a `pose` for the rig.
+2. Call `registerSkill(def)` at the bottom of the file.
+3. Add `import './mySkill'` to `src/skills/index.ts`.
+
+The player state machine, the HUD list and the Qi cost checks all read from the registry, so nothing else needs changing.
+
+## What we took from the reference games
+
+| Game | What we took |
+|---|---|
+| **Celeste** | Coyote time (6 frames), jump buffer (7), variable jump height, half gravity at the apex, corner correction, a dash that pops up onto ledge corners, and all feel constants kept in one file. |
+| **Nine Sols** | Parry as the main action. The perfect parry is rewarded with Qi and Qi powers offence. Red attacks that can't be parried, aggressive enemies with clear tells, and a boss guard meter that breaks after 4 perfect parries. |
+| **Hollow Knight** | Down-slash pogo, hits feed a resource used for heals and spells, short enemy moves that are easy to read. |
+| **Silksong** | A faster, more acrobatic hero, and an air dive that turns into the ground skill. |
+| **Shovel Knight** | Pogo as a movement tool: off spike beds and lanterns over the Bronze Thorns pit. Very clear telegraphs. |
+| **Sekiro / Dead Cells** | A counter straight after a deflect, heavy hitstop, attacks that can be cancelled. |
+
+**Our own touches:**
+- Sen is a monkey, and that shapes the movement and the look:
+  - The tail wraps the wall during a cling (72-frame grip, then a slide).
+  - Sen can climb-jump up a wall face.
+  - The tail and scarf are physics chains.
+- Ripple waves that follow the terrain.
+- A free counter after every perfect parry, so parrying always pays.
+
+## Sen's look (`src/character/`)
+Sen is an ink silhouette: one clean dark shape, with colour only in a few accents. Everything is drawn in code from smooth curves; there are no image files.
+
+- **Shapes** (`shapes.ts`): tapered capsules for the limbs, spline outlines for the torso, ellipses for the head, curved tufts for the fur. No jitter or line boil.
+- **Rim light** (`sen.ts`): each body layer is drawn into an offscreen canvas twice. The second copy is shifted away from the light, which leaves a thin warm edge on the lit side. A faint cool tint near the feet adds volume.
+- **Layers, back to front:** cape and ribbons → far arm and leg (a slightly lighter tone) → tail, torso, head, near leg → neck wrap, sash and headband → glowing eye → blade → sword arm.
+- **Cloth** (`cloth.ts`):
+  - The cape is a strip with two edges joined by cross-links, so it can billow and twist to show its dark lining. A soft collider keeps it draped over the back, and the hem is torn.
+  - The headband ties and sash ends are single ribbons.
+  - Air drag and travelling flutter waves get stronger the faster Sen moves.
+- **Tail:** a spring chain with rest shapes for each situation: curled at rest, streaming back when running, curled up the wall when clinging.
+- **Skeleton** (`skeleton.ts`): a lower and an upper spine, feet that plant flat automatically, a body bob for the run's airborne phase, and a whole-body spin for the wall-kick somersault.
+- **Motion:** smooth 60 fps. Poses blend for about 9 frames when the kind of movement changes, then cycles like the run play at full amplitude. Attacks snap, so their frame data stays exact.
+- **Sword smear:** a pale crescent of light that fades along its length.
+
+### Character Lab (`lab.html`)
+Open `http://localhost:5173/lab.html` to judge the character on its own stage. It has:
+- a demo reel that runs through every move;
+- slow motion and frame-stepping;
+- a pose gallery and a bone overlay;
+- scene, paper and dark backgrounds;
+- live sliders for wind, flutter and rim light, and a switch back to the choppy hand-drawn timing.
+
+**H** hides the panel.
+
+## Sound
+All sound is synthesized with WebAudio in `src/core/audio.ts`; there are no audio files.
+- **Combat sounds:** swings, hits, clangs, the perfect-parry bell, skills and enemy tells.
+- **Small foley:** footsteps timed to the run cycle, a skid when you turn hard, claws scraping on a wall slide, the scarf flapping on jumps, and a faint ring when the blade settles after a combo.
+- **Ambience:** quiet mountain wind and an occasional distant wind chime.
+- **M** mutes everything.
+
+## Tuning
+- Press **F1** in game to open the debug panel. It shows hitboxes, the current state, the parry timeline and a gamepad readout, and lets you edit every value in `src/tuning.ts` live.
+- Main values:
+  - **Running:** 180 px/s, reached in about 8 frames and stopped in about 6. The run cycle uses a 58 px stride.
+  - **Jumping:**
+    - gravity is 1550 going up and ×1.32 coming down, so falls feel heavier than rises;
+    - jump speed 550 gives about 3 tiles of height and about 4.4 tiles across on a full running jump;
+    - in the air, steering is gentle (950) and letting go keeps the arc (decel 380).
+  - **Hard landings:** a drop of more than about 5 tiles costs 7 slowed frames.
+  - **Dash:** 470 px/s for 12 frames.
+  - **Parry:** perfect window 10 frames (5 when mashed), block 24 frames, cue 20 frames before contact.
+  - **Hitstop:** light 5, heavy 9, perfect 7, counter 9 frames.
+  - slow motion 0.3× for 0.25 s.
+
+## The level — Mist Temple Ascent (`src/level/level01.ts`)
+1. **Shrine Steps:** a checkpoint and a training post to practise parries.
+2. **Hollow Chimney:** a wall-climb shaft.
+3. **Husk Barracks:** Husk soldiers with glint slashes and red thrusts.
+4. **Lantern Gallery:** archers whose orbs you send back with a perfect parry.
+5. **Bronze Thorns:** a spike pit you cross by bouncing off hanging lanterns.
+   - **Learn it safely:** the first lantern hangs over solid floor. The four over the pit hang at the same height, 3.75 tiles apart, which matches the length of one bounce at run speed.
+   - **No special input:** attack in the air near a lantern and you bounce. Above it, the attack aims down by itself, and a sideways air slash that touches it bounces too. Holding down still forces a down-strike anywhere.
+   - **Steady rhythm:** a lantern bounce always peaks the same height above the lantern (`T.lanternApex`), wherever the strike landed. It also gives your dash back.
+   - **Cue:** when Sen is in range above a lantern, it brightens and shows a ring and the attack key.
+6. **Shield Gate:** a Shield Brute. Beat it with a parry stagger, a ripple or a pogo, or bait its red charge into a wall.
+7. **Jade Sentinel arena:** a 2-phase boss.
+   - Phase 1 is melee strings, a leap slam and orbs.
+   - The roar at 50% starts phase 2, which adds red thrusts and shockwaves you jump over.
+   - 4 perfect parries break its guard.
+
+## Known limits
+- Gamepad support uses the browser Gamepad API with the standard mapping. It has only been tested by simulation: plug in a controller and check the F1 readout.
+- Rumble needs a browser that supports `vibrationActuator` (Chromium).
