@@ -16,6 +16,21 @@ A hand-drawn ink Metroidvania prototype built in TypeScript and Canvas 2D. It's 
 | Skills | Q / E / R · hold F to heal | Y (+ direction) · LB |
 | Pause · Mute | Esc · M | Start |
 
+## Playing on a phone
+
+Open the link on your phone and hold it **sideways**. Touch controls appear by themselves.
+
+- **Left thumb:** touch anywhere on the left half to get a floating stick. Push up or down to aim.
+- **Right thumb:** 斬 Strike · 弾 Deflect (hold to guard) · 跳 Jump · 疾 Dash. The skills 焔 Bolt, 震 Ripple and 牙 Fang sit above them; 息 Heal is on the left.
+- **Rolling between buttons:** you can slide your thumb from Strike to Deflect without lifting it.
+- **Cues on the buttons:**
+  - Dash flashes red ("MIKIRI") when a 危 thrust is coming.
+  - Jump flashes red when a 危 sweep is coming.
+  - Strike glows gold for a counter and red for a Deathblow.
+  - The ring around Deflect is your posture.
+- **Pause (❚❚, top-right):** set the button size and opacity, or go full screen.
+- **iPhone:** Safari can't go full screen in a tab. Use Share → *Add to Home Screen* and open it from there for a full-screen app.
+
 ## Run locally
 ```
 npm install

@@ -76,6 +76,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
   const rows: [SkillInput, string][] = [['down', '{ripple}'], ['side', '{bolt}'], ['up', '{fang}'], ['heal', 'hold {heal}']];
   const listLift = w.bossActive && w.boss && !w.boss.dead ? 34 : 0; // stay clear of the boss bar
   rows.forEach(([inp, keys], i) => {
+    if (input.lastDevice === 'touch') return; // the touch buttons already show skills and costs
     const def = skillFor(inp);
     if (!def) return;
     const ok = p.qi >= def.cost;

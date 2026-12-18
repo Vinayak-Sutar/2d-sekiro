@@ -10,6 +10,7 @@ import { Paper } from './render/paper';
 import { drawHud } from './ui/hud';
 import { drawPromptLine, drawSigns } from './ui/prompts';
 import { Debug } from './ui/debug';
+import { TouchControls } from './ui/touch';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -24,6 +25,7 @@ const debug = new Debug();
 type Mode = 'title' | 'play' | 'pause';
 let mode: Mode = 'title';
 let titleT = 0;
+const touch = new TouchControls(() => world, () => mode);
 
 input.onGesture(() => sfx.init());
 window.addEventListener('keydown', (e) => {
@@ -62,6 +64,11 @@ function step() {
     mode = mode === 'pause' ? 'play' : 'pause';
     input.clearBuffers();
     return;
+  }
+  // phone turned upright mid-fight: stop the clock until it's back in landscape
+  if (mode === 'play' && touch.active && window.innerHeight > window.innerWidth) {
+    mode = 'pause';
+    input.clearBuffers();
   }
   if (mode === 'pause') return;
   if (world.step()) input.tick();
@@ -125,11 +132,13 @@ function drawTitle(viewW: number) {
   ctx.fillText('a monkey’s blade — combat prototype', viewW / 2, 172);
   ctx.globalAlpha = 0.6 + Math.sin(titleT * 3) * 0.35;
   ctx.font = `italic 12px ${FONT}`;
-  ctx.fillText('press any key or button', viewW / 2, 230);
+  ctx.fillText(touch.active ? 'tap to begin' : 'press any key or button', viewW / 2, 230);
   ctx.globalAlpha = 1;
   ctx.font = `9px ${FONT}`;
   ctx.fillStyle = 'rgba(233,217,180,0.7)';
-  ctx.fillText('keyboard + mouse or controller · Esc / Start pauses and shows controls · M mutes · F1 debug & live tuning', viewW / 2, 330);
+  ctx.fillText(touch.active
+    ? 'left thumb: move anywhere on the left · right thumb: Strike · Deflect (hold = Guard) · Jump · Dash · ❚❚ pauses'
+    : 'keyboard + mouse or controller · Esc / Start pauses and shows controls · M mutes · F1 debug & live tuning', viewW / 2, 330);
 }
 
 function drawPause(viewW: number) {
@@ -139,7 +148,16 @@ function drawPause(viewW: number) {
   ctx.font = `italic 24px ${FONT}`;
   ctx.fillStyle = '#f3e7cc';
   ctx.fillText('Paused', viewW / 2, 60);
-  const rows: [string, string, string][] = [
+  const onTouch = touch.active;
+  const rows: [string, string, string][] = onTouch ? [
+    ['Move · aim (stick ▲/▼ + Strike)', 'left half: drag', ''],
+    ['Deflect (tap at the glint) · Guard (hold)', 'Deflect 弾', 'ring = your posture'],
+    ['Dash · 危 Mikiri (dash INTO a thrust)', 'Dash 疾', 'glows red on 危'],
+    ['Counter after a deflect · Deathblow', 'Strike 斬', 'glows gold / red'],
+    ['Bolt · Ripple · Fang · hold Heal', '焔 · 震 · 牙 · 息', 'gold dots = Qi cost'],
+    ['Wall climb · drop through', 'push into wall + Jump · ▼ + Jump', ''],
+    ['Roll your thumb Strike ↔ Deflect', 'no need to lift', ''],
+  ] : [
     ['Move', 'A/D or ←/→', 'Left stick / D-pad'],
     ['Jump (hold = higher)', 'Space / K / Z', 'A'],
     ['Attack (W/S to aim; above a lantern = bounce)', 'Left click / J', 'X'],
@@ -159,10 +177,11 @@ function drawPause(viewW: number) {
   ctx.fillStyle = '#e8b04a';
   ctx.textAlign = 'left';
   const x0 = viewW / 2 - 250;
-  ctx.fillText('Action', x0, 90); ctx.fillText('Keyboard', x0 + 260, 90); ctx.fillText('Controller', x0 + 390, 90);
+  const head = onTouch ? 76 : 90, gap = onTouch ? 11.5 : 17;
+  ctx.fillText('Action', x0, head); ctx.fillText(onTouch ? 'Touch' : 'Keyboard', x0 + 260, head); ctx.fillText(onTouch ? 'Tip' : 'Controller', x0 + 390, head);
   ctx.font = `italic 9px ${FONT}`;
   rows.forEach(([a, k, g], i) => {
-    const y = 108 + i * 17;
+    const y = head + 18 + i * gap;
     ctx.fillStyle = '#e9d9b4';
     ctx.fillText(a, x0, y);
     ctx.fillStyle = '#f3e7cc';
@@ -170,7 +189,7 @@ function drawPause(viewW: number) {
     ctx.fillText(g, x0 + 390, y);
   });
   ctx.textAlign = 'center';
-  drawPromptLine(ctx, viewW / 2, 320, 'press {pause} to resume', 10, '#e9d9b4');
+  if (!onTouch) drawPromptLine(ctx, viewW / 2, 320, 'press {pause} to resume', 10, '#e9d9b4');
 }
 
 runLoop({

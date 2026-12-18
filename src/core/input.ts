@@ -12,7 +12,7 @@ export type Action =
   | 'pause' | 'debug';
 
 export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'bolt', 'fang', 'pause', 'debug'];
-export type Device = 'keyboard' | 'gamepad';
+export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 const KEYMAP: Record<string, Action> = {
   KeyA: 'left', ArrowLeft: 'left',
@@ -59,6 +59,10 @@ export class Input {
   private releasedNow = mk(false);
   private age = mk(Infinity);
   private mouseHeld = new Set<number>();
+  /** On-screen touch controls write here (see ui/touch.ts). */
+  private touchDown = mk(false);
+  /** Browsers synthesise mouse events after a touch; ignore mouse input right after one. */
+  lastTouchAt = -1e9;
 
   lastDevice: Device = 'keyboard';
   padId: string | null = null;
@@ -97,7 +101,8 @@ export class Input {
     // mousedown/mouseup fire per button, so left+right chords work.
     target.addEventListener('mousedown', (e) => {
       this.onFirstGesture?.();
-      if (!(e.target instanceof HTMLCanvasElement)) return;
+      if (!(e.target instanceof HTMLCanvasElement) || e.target.id !== 'game') return;
+      if (performance.now() - this.lastTouchAt < 1000) return;
       e.preventDefault();
       this.anyPressed = true;
       this.lastDevice = 'keyboard';
@@ -116,6 +121,15 @@ export class Input {
       if (e.target instanceof HTMLCanvasElement) e.preventDefault();
     });
   }
+
+  /** Press or release an action from the on-screen touch controls. */
+  setTouch(a: Action, down: boolean) {
+    this.lastTouchAt = performance.now();
+    this.lastDevice = 'touch';
+    if (down && !this.touchDown[a]) { this.latched.add(a); this.anyPressed = true; }
+    this.touchDown[a] = down;
+  }
+  releaseAllTouch() { for (const a of ACTIONS) this.touchDown[a] = false; }
 
   /** Called once on the first key/click so the audio context can start. */
   onGesture(fn: () => void) { this.onFirstGesture = fn; }
@@ -154,7 +168,7 @@ export class Input {
     }
 
     for (const a of ACTIONS) {
-      const d = this.keyCount[a] > 0 || padDown[a];
+      const d = this.keyCount[a] > 0 || padDown[a] || this.touchDown[a];
       const fresh = (d && !this.prev[a]) || this.latched.has(a);
       this.pressedNow[a] = fresh;
       this.releasedNow[a] = !d && this.prev[a];
@@ -182,6 +196,11 @@ export class Input {
   moveY(): number { return (this.down.down ? 1 : 0) - (this.down.up ? 1 : 0); }
 
   rumble(ms: number, weak: number, strong: number) {
+    // phones: a short buzz (Android; iOS Safari has no vibration API)
+    if (this.lastDevice === 'touch') {
+      if (navigator.vibrate && Math.max(weak, strong) >= 0.3) navigator.vibrate(Math.min(70, Math.round(ms * 0.35)));
+      return;
+    }
     const act = (this.pad as unknown as { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } } | null)?.vibrationActuator;
     if (act && act.playEffect) {
       act.playEffect('dual-rumble', { duration: ms, weakMagnitude: weak, strongMagnitude: strong, startDelay: 0 }).catch(() => {});

@@ -11,6 +11,10 @@ const GLYPHS: Record<Device, Partial<Record<Action, string>>> = {
     left: '◀', right: '▶', up: '▲', down: '▼', jump: 'A', attack: 'X', parry: 'RB', dash: 'B',
     skill: 'Y', heal: 'LB', ripple: 'Y+▼', bolt: 'Y', fang: 'Y+▲', pause: 'Start', debug: 'Select',
   },
+  touch: {
+    left: '◀', right: '▶', up: 'stick ▲', down: 'stick ▼', jump: 'Jump', attack: 'Strike', parry: 'Deflect', dash: 'Dash',
+    skill: 'Skill', heal: 'Heal', ripple: 'Ripple', bolt: 'Bolt', fang: 'Fang', pause: '❚❚', debug: '—',
+  },
 };
 
 const PAD_COLORS: Record<string, string> = { A: '#4f9a5a', B: '#b8443a', X: '#3f6fb0', Y: '#c9a23a' };
