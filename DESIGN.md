@@ -212,7 +212,7 @@ All sound is synthesized with WebAudio in `src/core/audio.ts`; there are no audi
 1. **Shrine Steps:** a checkpoint and a training post to practise parries.
 2. **Hollow Chimney:** a wall-climb shaft.
 3. **Husk Barracks:** Husk soldiers with glint slashes and red thrusts.
-   - **Sunken Dojo:** at the end of the Barracks a 3-wide shaft drops into Kagerō's duelling floor. It's the only way on, and you leave by wall-kicking back up the same shaft. He stays down once beaten, and beating him fully heals you.
+   - **Sunken Dojo:** at the end of the Barracks a 3-wide shaft drops into Kagerō's duelling floor. Walking on drops you in, though a running jump can clear the hole. You leave by wall-kicking back up the same shaft, which takes 3 kicks. He stays down once beaten, and beating him fully heals you.
 4. **Lantern Gallery:** archers whose orbs you send back with a perfect parry.
 5. **Bronze Thorns:** a spike pit you cross by bouncing off hanging lanterns.
    - **Learn it safely:** the first lantern hangs over solid floor. The four over the pit hang at the same height, 3.75 tiles apart, which matches the length of one bounce at run speed.
