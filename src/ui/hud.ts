@@ -23,22 +23,31 @@ function brushBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
 export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, viewH: number) {
   const p = w.player;
 
-  // medallion: Sen's hooded, masked face with the ember slit
+  // medallion: the straw hat, the dark under it, two red slits, pale linen
   ctx.fillStyle = '#16120f';
-  ctx.beginPath(); ctx.arc(22, 24, 12, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(22, 24, 10.5, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(22, 24, 12.5, 0, Math.PI * 2); ctx.fill();
   ctx.save();
-  ctx.beginPath(); ctx.arc(22, 24, 9.6, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = '#2b2326';                       // hood
-  ctx.beginPath(); ctx.ellipse(22, 24, 7, 8, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8a1d14';                       // mask over nose and mouth
-  ctx.beginPath(); ctx.ellipse(22, 30.5, 7.2, 5, 0, Math.PI, Math.PI * 2, true); ctx.fill();
-  ctx.fillStyle = '#ffb04a';                       // the ember slit
-  ctx.beginPath(); ctx.moveTo(16.5, 24.2); ctx.quadraticCurveTo(22, 21.4, 27.8, 22.6); ctx.quadraticCurveTo(22, 24.6, 16.5, 24.2); ctx.fill();
+  ctx.beginPath(); ctx.arc(22, 24, 11, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = '#6f675c'; ctx.fillRect(10, 12, 24, 24);
+  ctx.fillStyle = '#17151a';                       // shoulders
+  ctx.beginPath(); ctx.ellipse(22, 38, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#bfae8d';                       // linen over the mouth and round the neck
+  ctx.beginPath(); ctx.ellipse(22, 33, 8.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(17, 25, 10, 7);
+  ctx.strokeStyle = '#75684f'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(15, 31.5); ctx.quadraticCurveTo(22, 34.5, 29, 31); ctx.stroke();
+  ctx.fillStyle = '#0b090b'; ctx.fillRect(16.4, 21, 11.2, 5.4); // the dark under the hat
+  ctx.fillStyle = '#ff2a1c';                       // eyes
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(22 + s * 1.1, 25); ctx.lineTo(22 + s * 4.7, 23.1); ctx.lineTo(22 + s * 4.1, 25.1); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#a88a55';                       // kasa
+  ctx.beginPath(); ctx.moveTo(9, 22.6); ctx.quadraticCurveTo(17, 18.5, 22, 12.4); ctx.quadraticCurveTo(27, 18.5, 35, 22.6); ctx.quadraticCurveTo(22, 21, 9, 22.6); ctx.fill();
+  ctx.strokeStyle = '#5e4a2c'; ctx.lineWidth = 0.5;
+  for (const x of [-7, -3.5, 0, 3.5, 7]) { ctx.beginPath(); ctx.moveTo(22 + x * 0.1, 13.5); ctx.lineTo(22 + x, 21.6); ctx.stroke(); }
   ctx.restore();
-  ctx.fillStyle = '#c2352b';
-  ctx.fillRect(14, 33, 16, 2.5);
+  ctx.strokeStyle = '#8a7550'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(22, 24, 11.4, 0, Math.PI * 2); ctx.stroke();
 
   // health
   const bx = 38, by = 14, bw = 120, bh = 8;

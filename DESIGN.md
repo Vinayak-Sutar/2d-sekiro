@@ -1,6 +1,6 @@
 # Ink & Ember — combat prototype
 
-A small 2D action-platformer slice about **Sen**, a macaque swordsman, climbing the Mist Temple.
+A small 2D action-platformer slice about **Sen**, a lone shinobi, climbing the Mist Temple.
 Everything is drawn in code (no image assets). The game uses TypeScript, Vite and Canvas 2D.
 
 ```powershell
@@ -15,15 +15,17 @@ npm run typecheck
 | Action | Keyboard | Controller (standard mapping) |
 |---|---|---|
 | Move / aim | WASD · Arrows | Left stick · D-pad |
-| Jump (hold = higher) | Space · K · Z | A / Cross |
+| Jump (hold = higher) | Space · K | A / Cross |
 | Attack (W/S aim; in the air above a lantern or spikes it strikes down automatically) | **Left click** · J | X / Square |
 | Parry | **Right click** · L | RB / R1 |
-| Grappling hook (when a gold ring is marked) | **G** · O | LT / L2 |
+| Grappling hook (when a gold ring is marked) | **F** · G · O | LT / L2 |
+| Sneak | Hold S · Down | Hold down |
+| Silent kill (behind or above an unaware foe) | Attack | Attack |
 | Dash | Shift · V | B / Circle · RT |
 | Ember Bolt | **Q** | Y / Triangle |
 | Earth Ripple | **E** | Y + Down |
 | Rising Fang | **R** | Y + Up |
-| Heal (hold) | **F** · U | LB / L1 |
+| Heal (hold) | **Z** · U · N | LB / L1 |
 | Pause | Esc · P | Start |
 | Mute | M | — |
 | Debug + live tuning | F1 · \` | Back / Select |
@@ -36,7 +38,7 @@ The on-screen prompts switch to the last device you used.
 
 1. **Read the tell.**
    - A white **glint**, with the windup sound, means the attack can be parried.
-   - A **red aura** means it can't be parried: dash through it or jump over it.
+   - A **coloured badge** over the enemy means it can't be guarded. The colour and shape say which answer it needs (see Perilous attacks).
    - **One beat for every enemy:** the glint always comes 20 frames (⅓ s) before contact, and a thin ring closes on the blade at the moment of impact. Enemies step into their swings, so you see the blade come in rather than having it land from point blank. The beat is set by `T.parryCueLead` and implemented by `Enemy.telegraph()` / `drawCue()`.
 2. **Parry.**
    - Pressing parry opens a **perfect window of 10 frames** (~167 ms), then a block window that lasts until frame 24.
@@ -67,7 +69,7 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
 
 **Enemies**
 - Every enemy has a posture bar under its health bar. It grows from the centre and turns red as it fills.
-- **Deflects** fill it most (`enemyDeflectPostureMult`). Hits that land fill it a little (`hitPostureMult`). A **Mikiri** fills 30% and a **jump kick** 25%.
+- **Deflects** fill it most (`enemyDeflectPostureMult`). Hits that land fill it a little (`hitPostureMult`). A **Mikiri** fills 30% and a **jump kick** 30%.
 - Posture recovers after a short pause, and **more slowly at low health**. Wounding a foe makes breaking it easier.
 - **Full posture = broken.** It kneels for about 2 s with a red seal, and **Attack** performs a **Deathblow**.
   - The Jade Sentinel has **two Deathblow marks**. The first cracks it into phase 2.
@@ -85,19 +87,37 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
 - A timed **deflect** costs little posture and never breaks you.
 - A held guard re-raises on its own after any interruption. Tap again while guarding to deflect the next blow.
 
-**危 Perilous attacks** (red kanji, warning tone, red aura) cannot be guarded:
+**Perilous attacks** cannot be guarded. Each kind has its own colour, shape, word and sound, so the answer can be read at a glance (`src/ui/perilCue.ts`):
 
-| Kind | Answer | Reward |
-|---|---|---|
-| Thrust | **Dash toward it** (Shift / B) any time from about 0.25 s after the 危 until the lunge lands: the Mikiri Counter fires as soon as Sen reaches the enemy (`mikiriFrom/Until/Reach`). A perfectly timed deflect also works. The Training Post's every 3rd attack is a slow 危 thrust for practice | Enemy posture +30%, stagger, counter window |
-| Sweep | **Jump** | Striking it from above while it sweeps = Jump Kick, posture +25% |
-| Grab | **Dash away** or through | The Oni Monk lifts and slams Sen for 26 |
+| Kind | Badge over the enemy | On the ground | Answer | Reward |
+|---|---|---|---|---|
+| Thrust | Red diamond, arrow pointing at you | The lane the point will travel | **Dash into it** (Mikiri) | Posture +30%, stagger, counter window |
+| Sweep | Amber plate, curved arrow | The disc the blade will cover | **Jump**, then **jump again** to kick off its head | Posture +30%, stagger, a bounce up |
+| Grab | Violet | none | **Dash away** or through | The Oni Monk slams Sen for 26 |
+
+- **Prompt over Sen:** the key and the action ("Shift INTO IT") with a bar that runs out with the window.
+- **One shared windup** (`T.perilWindup`, 44 frames) for every foe's thrust. Sweeps are 4 frames shorter, and Kagerō is faster in phase 2.
+- **Window:** an answer pressed almost any time from the badge to the hit counts. In simulated tests that was about 0.7 to 0.9 s against normal foes and 0.5 to 0.8 s against Kagerō. A dash too early to connect is remembered: Sen slides in and stamps when the thrust comes.
+- **Answers cancel** an attack, a guard and the dash cooldown, so a swing in progress never locks you out.
+- A perfectly timed deflect also beats a thrust.
+- The Training Post alternates cuts with a thrust and a sweep, for practice.
+
+## Stealth (`src/enemies/enemy.ts`)
+A foe that has not noticed Sen can be killed in one blow. It gives you a reason to look before you walk in, and it makes the hook a way to set up a kill as well as a way to travel.
+
+- **Who:** Husk, Spearman, Ronin, Shadow, Oni Monk and Shield Brute. Kagerō and the Jade Sentinel always know you are there.
+- **Awareness:** unaware foes stand or pace a short beat, each on his own rhythm. Seeing Sen in front of them, in line of sight, fills their suspicion ("?"), faster the closer he is. When it is full they are alerted ("!") and fight.
+- **Noise:** running within `T.hearRange` behind a foe raises suspicion slowly. A quick run-up still works; loitering does not.
+- **Sneaking:** hold down to crouch and walk silently at `T.sneakSpeed`.
+- **Silent kill:** a red mark and the attack prompt appear when Sen is behind the foe, or above him in the air.
+- **Ambush:** any other hit on an unaware foe deals ×1.6 and cannot be guarded.
+- **Escaping:** break line of sight for long enough and a foe gives up and goes back to his beat.
 
 ## Enemy roster
 
 | Enemy | Where | What it tests |
 |---|---|---|
-| Training Post | Shrine Steps | Deflect the swing; every third attack is a slow 危 thrust to practise the Mikiri. It guards and then deflects spam. It never dies, so you can practise Deathblows |
+| Training Post | Shrine Steps | Deflect the cuts, Mikiri the thrust, jump and kick the sweep. It guards and then deflects spam. It never dies, so you can practise Deathblows |
 | Husk | Shrine / Barracks | Basic deflect; a quick counter-cut if it deflects you; perilous thrust (Mikiri) |
 | **Spearman** | Barracks | Reach: poke and a fast double poke; perilous lunge (Mikiri) and low reap (jump). Backs off when crowded |
 | **Ronin** | Barracks | The pure duel: guard stance, three-cut string with a **delayed third cut**, counter after deflecting you, perilous thrust and sweep. Deflecting the third cut staggers it |
@@ -134,7 +154,7 @@ The Character Lab (`lab.html`) has a **Dojo** row that spawns any foe next to Se
 | E · Skill + Down | **Earth Ripple** | 2 | Sen plants the dao. Two stone waves go each way for 6 tiles and stop at walls and ledges. In the air it becomes a dive followed by the ripple. Passes under the Shield Brute's shield. |
 | Q · Skill (neutral/side) | **Ember Bolt** | 1 | A talisman dart that pierces 1 enemy. Sen hovers briefly if it's cast in the air. |
 | R · Skill + Up | **Rising Fang** | 1 | An upward spinning slash that hits repeatedly. Once per airtime. |
-| Hold F · Hold Heal | **Qi Breath** | 2 | Heals 30 HP when the channel finishes. A hit interrupts it. Can be chained. |
+| Hold Z · Hold Heal | **Qi Breath** | 2 | Heals 30 HP when the channel finishes. A hit interrupts it. Can be chained. |
 | Attack after a perfect parry | **Counter Strike** | 0 | Dash-through slash. |
 
 ### Adding a skill
@@ -159,23 +179,21 @@ The player state machine, the HUD list and the Qi cost checks all read from the 
 - Sen is a shinobi, and that shapes the movement and the look:
   - Sen clings to walls (72-frame grip, then a slide) and can climb-jump up a wall face.
   - A grappling hook (kaginawa) for crossing height fast, and for getting above a boss's shockwave.
-  - The scarf, hood tails and haori flaps are physics cloth.
+  - The scarf end and the split coat tails are physics cloth.
 - Ripple waves that follow the terrain.
 - A free counter after every perfect parry, so parrying always pays.
 
 ## Sen's look (`src/character/`)
-Sen, the Ember Shinobi, is an ink silhouette: one clean dark shape, with colour only in a few accents. Everything is drawn in code from smooth curves; there are no image files.
+Sen is a lone shinobi under a straw hat, in three tones and one accent: charcoal, pale linen, dull straw, and the red of the eyes. The eyes are the only saturated colour on him. Everything is drawn in code from smooth curves; there are no image files.
 
-- **Design:** a lean human shinobi in a dark hood with a swept peak, a deep-red mask over the lower face and a narrow ember-orange eye slit. A short haori with tattered flaps over a hakama, wrapped shins and tabi. A gold-trimmed shoulder guard on the sword arm, a red sash and a long red scarf, and a gold-collared scabbard worn low at the back hip. The katana has a gold tsuba.
-- **Proportions:** a V-shaped torso, slim limbs, a small head. The silhouette reads clearly against both pale paper and dark rock.
-- **Shapes** (`shapes.ts`): tapered capsules for the limbs, spline outlines for the torso and hood. No jitter or line boil.
-- **Rim light** (`sen.ts`): each body layer is drawn into an offscreen canvas twice. The second copy is shifted away from the light, which leaves a thin warm edge on the lit side. A faint cool tint near the feet adds volume.
-- **Layers, back to front:** scarf tail and hood tails → scabbard, far haori flap, far leg and arm (a slightly lighter tone) → torso, hood, near leg, front flap → scarf wrap, sash and mask → the ember eye → blade → sword arm with shoulder guard and gold trim.
-- **Cloth** (`cloth.ts`):
-  - The scarf is a strip with two edges joined by cross-links, so it can billow and twist. A soft collider keeps it draped over the back.
-  - The hood tails and sash ends are single ribbons.
-  - Air drag and travelling flutter waves get stronger the faster Sen moves.
-- **Key poses** (`src/player/poses.ts`): a low guard-ready idle with the blade held back, a three-point landing, a forward dash lean, a stamping Mikiri, a kite-pulled grapple pose with the rope hand reaching for the ring.
+- **Design:** a wide kasa with a frayed brim, and under it nothing but shadow and two red slits. Linen is wound over the mouth, neck and shoulders. A torn, split charcoal coat over gathered trousers, wrapped shins, one shoulder plate, a rope and hook at the belt, and a second sword over the shoulder.
+- **Silhouette first:** the hat's triangle, the crossing sword and the ragged coat make him readable at any size, against pale paper and dark rock.
+- **Two stances:** at ease he stands upright with the blade trailing. Near a fight he drops into a low guard (`p.ready`).
+- **Shapes** (`shapes.ts`): tapered capsules for the limbs, spline outlines for the torso and cloth. No jitter or line boil.
+- **Rim light** (`sen.ts`): each body layer is drawn into an offscreen canvas twice. The second copy is shifted away from the light, which leaves a thin pale edge on the lit side.
+- **Eye streak:** in a dash the eyes leave a short red line behind him.
+- **Cloth** (`cloth.ts`): the scarf end and coat tails are simulated. Air drag and travelling flutter waves get stronger the faster Sen moves.
+- **Key poses** (`src/player/poses.ts`): the two stances, a crouched sneak, a three-point landing, a forward dash lean, a stamping Mikiri, a jump kick, a kite-pulled grapple pose, and a silent kill from behind and from above.
 - **Skeleton** (`skeleton.ts`): a lower and an upper spine, feet that plant flat automatically, a body bob for the run's airborne phase, and a whole-body spin for the wall-kick somersault.
 - **Motion:** smooth 60 fps. Poses blend for about 9 frames when the kind of movement changes, then cycles like the run play at full amplitude. Attacks snap, so their frame data stays exact.
 - **Sword smear:** a pale crescent of light that fades along its length.

@@ -27,6 +27,7 @@ export class Shadow extends Enemy {
     this.deflectStagger = 30;
     this.guardSkill = 0;
     this.qiDrop = 1;
+    this.stalkable = true;
   }
 
   recoverState() { return 'prowl'; }
@@ -47,8 +48,8 @@ export class Shadow extends Enemy {
     this.fade = Math.min(1, this.fade + 0.08);
     switch (this.state) {
       case 'idle':
-        this.vx = 0;
-        if (adx < 280 && ady < 110 && p.state !== 'dead') this.setState('prowl');
+        this.patrol(40, 110);
+        if (this.notices(w, 280, 110)) this.setState('prowl');
         break;
       case 'prowl': {
         this.facePlayer(w);

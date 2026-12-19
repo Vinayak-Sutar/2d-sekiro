@@ -1,5 +1,6 @@
 import { rand, vrot } from '../core/math';
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { Hitbox } from '../combat/hitbox';
 import { SlashArc, Ring } from '../render/fx';
 import { CREAM } from '../render/particles';
@@ -25,7 +26,10 @@ export class ShieldBrute extends Enemy {
     this.postureMax = 110;
     this.postureRegen = 11;
     this.deflectStagger = 60;
+    this.stalkable = true;
   }
+
+  recoverState() { return 'walk'; }
 
   receiveHit(hb: Hitbox, w: World): HitResult {
     if (this.dead) return 'immune';
@@ -33,6 +37,7 @@ export class ShieldBrute extends Enemy {
     const pierce = hb.kind === 'ripple' || hb.kind === 'pogo' || hb.kind === 'dive';
     if (fromFront && !pierce && this.state !== 'stagger' && this.state !== 'chargeRecover' && this.state !== 'broken') {
       this.barsT = 0;
+      if (this.unaware) this.notice(w);
       this.addPosture(w, hb.damage * 0.8);
       return 'blocked';
     }
@@ -45,7 +50,8 @@ export class ShieldBrute extends Enemy {
     if (this.cd > 0) this.cd--;
     switch (this.state) {
       case 'idle':
-        if (adx < 280 && ady < 100 && w.player.state !== 'dead') this.setState('walk');
+        this.patrol(24, 80);
+        if (this.notices(w, 280, 100)) this.setState('walk');
         break;
       case 'walk':
         this.facePlayer(w);
@@ -77,7 +83,7 @@ export class ShieldBrute extends Enemy {
       case 'chargeWindup':
         this.vx = -this.facing * 10;
         if (this.t === 0) { this.announcePerilous('grab'); this.facePlayer(w); }
-        if (this.t >= 38) this.setState('charge');
+        if (this.t >= T.perilWindup) this.setState('charge');
         break;
       case 'charge': {
         this.vx = this.facing * 330;

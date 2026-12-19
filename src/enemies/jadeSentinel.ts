@@ -1,5 +1,6 @@
 import { clamp, rand, vrot } from '../core/math';
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { input } from '../core/input';
 import { Hitbox } from '../combat/hitbox';
 import { BurstLines, Ring, SlashArc, TextPop } from '../render/fx';
@@ -189,8 +190,8 @@ export class JadeSentinel extends Enemy {
         return;
       case 'thrustW':
         this.vx = -this.facing * 15;
-        if (this.t === 0) { this.announcePerilous('thrust'); this.facePlayer(w); }
-        if (this.t >= this.wl(26)) this.setState('thrust');
+        if (this.t === 0) { this.announcePerilous('thrust', this.wl(T.perilWindup - 4)); this.facePlayer(w); }
+        if (this.t >= this.wl(T.perilWindup - 4)) this.setState('thrust');
         return;
       case 'thrust':
         this.vx = this.facing * 430 * this.speed;
@@ -245,8 +246,8 @@ export class JadeSentinel extends Enemy {
         return;
       case 'shockW':
         this.vx = 0;
-        if (this.t === 0) this.announcePerilous('sweep');
-        if (this.t >= this.wl(34)) {
+        if (this.t === 0) this.announcePerilous('sweep', this.wl(T.perilWindup - 4));
+        if (this.t >= this.wl(T.perilWindup - 4)) {
           sfx.play('slam');
           sfx.play('ripple', 0.7);
           w.camera.addTrauma(0.6);

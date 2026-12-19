@@ -1,3 +1,4 @@
+import { drawCounterPrompt } from './ui/perilCue';
 import { T } from './tuning';
 import { Rect, Vec, lerp, overlap, pointInRect, rand } from './core/math';
 import { Camera } from './core/camera';
@@ -272,6 +273,8 @@ export class World {
     for (const pr of this.projectiles) pr.draw(ctx);
     this.player.draw(ctx, alpha);
     for (const f of this.fx) if (f.front) f.draw(ctx);
+    const pl = this.player;
+    drawCounterPrompt(ctx, this, lerp(pl.px, pl.x, alpha) + pl.w / 2, lerp(pl.py, pl.y, alpha));
     this.particles.draw(ctx, false);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';

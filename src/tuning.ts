@@ -86,11 +86,24 @@ export const T = {
   enemyDeflectPostureMult: 1.05, // enemy posture from Sen's deflect = their attack damage × this
   hitPostureMult: 0.3,        // enemy posture from Sen's hits that land
   guardedPostureMult: 0.9,    // enemy posture when it blocks Sen's hit
-  mikiriFrom: 14,             // Mikiri works from this many frames after the 危 appears…
-  mikiriUntil: 52,            // …until this many (covers the end of the windup and the thrust itself)
-  mikiriReach: 48,            // a dash toward the thrust counters once Sen is this close to the enemy (px)
+  // Perilous attacks. The rule is "see the sign, give its answer": from the sign until the blow has passed,
+  // the right answer works. No frame-perfect input is asked for; picking the right answer is the test.
+  perilWindup: 44,            // frames from the sign to the blow (bosses speed this up in phase 2)
+  mikiriFrom: 8,              // Mikiri works from this many frames after the sign appears…
+  mikiriUntil: 80,            // …until the thrust has passed (this is only a cap)
+  mikiriReach: 88,            // a dash toward the thrust counters once Sen is this close to the enemy (px)
   mikiriPosture: 0.3,         // fraction of an enemy's max posture a Mikiri Counter deals
-  jumpKickPosture: 0.25,      // fraction for striking an enemy from above during its sweep
+  kickFrom: 6,                // the same for sweeps: jump, then jump (or attack) again = Jump Kick
+  kickUntil: 84,
+  kickReach: 96,              // how far Sen can spring onto the sweeper's head (px)
+  jumpKickPosture: 0.3,
+  jumpGraceFrames: 8,         // a sweep still passes under Sen this long after landing
+
+  // ── Stealth ─────────────────────────────────────────────
+  sneakSpeed: 78,             // hold down to sneak: silent, and slower to be noticed
+  hearRange: 92,              // footsteps, dashes and swings carry this far
+  backstabRange: 36,          // reach of the silent kill from behind (px, body to body)
+  ambushMult: 1.6,            // damage of an ordinary hit on a foe that has not noticed Sen
   deathblowRange: 52,
   brokenFrames: 120,
   /** Damage multiplier when Sen is struck mid-swing (trading blows loses). */

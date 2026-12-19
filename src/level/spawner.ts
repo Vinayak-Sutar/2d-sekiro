@@ -14,6 +14,13 @@ import type { EntitySpawn } from './level01';
 import type { World } from '../world';
 
 export function spawnEntity(s: EntitySpawn, w: World): Enemy {
+  const e = make(s, w);
+  if (s.facing) e.facing = s.facing;
+  if (s.posted) e.posted = true;
+  return e;
+}
+
+function make(s: EntitySpawn, w: World): Enemy {
   switch (s.type) {
     case 'husk': return new Husk(s.x, s.y);
     case 'archer': return new LanternArcher(s.x, s.y);

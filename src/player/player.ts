@@ -21,7 +21,7 @@ export const DT = 1 / 60;
 const anySkillBuffered = (f: number) =>
   input.buffered('skill', f) || input.buffered('ripple', f) || input.buffered('bolt', f) || input.buffered('fang', f);
 
-export type PState = 'normal' | 'dash' | 'attack' | 'parry' | 'skill' | 'hurt' | 'dead' | 'deathblow' | 'mikiri' | 'grapple';
+export type PState = 'normal' | 'dash' | 'attack' | 'parry' | 'skill' | 'hurt' | 'dead' | 'deathblow' | 'mikiri' | 'kick' | 'grapple';
 
 const DEG = Math.PI / 180;
 
@@ -92,6 +92,16 @@ export class Player implements Body {
   /** Length of the current hurt/recoil state. */
   hurtLen = 16;
   private dbTarget: Enemy | null = null;
+  /** This deathblow is a silent kill: from 'behind', or dropping in from 'above'. */
+  silent: 'behind' | 'above' | null = null;
+  /** The foe being answered (slid into for a Mikiri, sprung onto for a Jump Kick). */
+  private counterFoe: Enemy | null = null;
+  /** Frames for which a sweep still passes underneath (in the air, or only just landed). */
+  airGrace = 0;
+  /** Down held on the ground: slow, low and silent. */
+  sneaking = false;
+  /** 0 = at ease (blade low, upright) .. 1 = in a fight (coiled stance). */
+  ready = 0;
   runPhase = 0;
   /** Blade edge side for drawing (see drawSword). */
   edgeSide = 1;
@@ -186,13 +196,18 @@ export class Player implements Body {
       return;
     }
 
+    this.airGrace = this.onGround ? Math.max(0, this.airGrace - 1) : T.jumpGraceFrames;
+    this.updateReady(w);
     if (this.hookCD > 0) this.hookCD--;
     if (this.onGround || this.clinging) this.lastRing = null;
     this.hookTarget = (this.state === 'normal' || this.state === 'dash' || this.state === 'attack') && !this.clinging
       ? findHookTarget(w, this) : null;
 
+    this.sneaking = this.state === 'normal' && this.onGround && input.held('down');
+    this.answerPeril(w);
     switch (this.state) {
       case 'grapple': this.stGrapple(w); break;
+      case 'kick': this.stKick(w); break;
       case 'normal': this.stNormal(w); break;
       case 'dash': this.stDash(w); break;
       case 'attack': this.stAttack(w); break;
@@ -215,6 +230,13 @@ export class Player implements Body {
     this.finishFrame(w);
   }
 
+  /** Ease between the calm stance and the fighting stance, by whether anyone is after Sen. */
+  private updateReady(w: World) {
+    const busy = this.state !== 'normal' && this.state !== 'dash' && this.state !== 'grapple';
+    const threat = busy || this.counterWindow > 0 || w.enemies.some((e) => !e.passive && !e.dead && !e.unaware && e.state !== 'idle' && Math.abs(e.cx - this.cx) < 330 && Math.abs(e.cy - this.cy) < 140);
+    this.ready = approach(this.ready, threat ? 1 : 0, threat ? 0.12 : 0.012);
+  }
+
   /** Keep the blade edge facing down at rest; in sword skills it follows the swing direction. */
   private updateEdge() {
     const a = this.pose.sword;
@@ -233,7 +255,7 @@ export class Player implements Body {
   private footsteps(w: World) {
     if (!this.onGround || this.state === 'dash') { this.stepPhase = this.runPhase; return; }
     const before = Math.floor(this.stepPhase * 2 + 0.25), after = Math.floor(this.runPhase * 2 + 0.25);
-    if (after !== before && Math.abs(this.vx) > 60) sfx.play('step', Math.min(1, Math.abs(this.vx) / T.runSpeed));
+    if (after !== before && Math.abs(this.vx) > 60 && !this.sneaking) sfx.play('step', Math.min(1, Math.abs(this.vx) / T.runSpeed));
     this.stepPhase = this.runPhase;
     const mx = input.moveX();
     if (this.state === 'normal' && mx !== 0 && Math.sign(this.vx) === -mx && Math.abs(this.vx) > T.runSpeed * 0.7 && this.skidCD <= 0) {
@@ -246,7 +268,7 @@ export class Player implements Body {
   private skidCD = 0;
 
   private finishFrame(w: World) {
-    if (this.onGround && Math.abs(this.vx) > 25) this.runPhase += (Math.abs(this.vx) * DT) / T.runStride;
+    if (this.onGround && Math.abs(this.vx) > 25) this.runPhase += (Math.abs(this.vx) * DT) / (this.sneaking ? T.runStride * 0.72 : T.runStride);
     this.sx = lerp(this.sx, 1, 0.22);
     this.sy = lerp(this.sy, 1, 0.22);
     this.pose = this.smoothPose(this.debugPose ?? computePose(this, false));
@@ -287,11 +309,11 @@ export class Player implements Body {
     // once settled, cycles like the run play at full amplitude.
     const key = this.debugPose ? 'dbg' : this.state !== 'normal' ? this.state
       : this.flourish > 0 ? 'flourish' : this.clinging ? 'cling' : !this.onGround ? 'air'
-      : this.landT > 0 ? 'land' : Math.abs(this.vx) > 25 ? 'run' : 'idle';
+      : this.landT > 0 ? 'land' : this.sneaking ? 'sneak' : Math.abs(this.vx) > 25 ? 'run' : 'idle';
     if (key !== this.poseKey) {
       this.poseKey = key;
       // attacks and skills snap (exact frame data); everything else eases in
-      this.blendT = key === 'attack' || key === 'skill' || key === 'hurt' || key === 'deathblow' || key === 'mikiri' ? 0 : key === 'land' ? 4 : 9;
+      this.blendT = key === 'attack' || key === 'skill' || key === 'hurt' || key === 'deathblow' || key === 'mikiri' || key === 'kick' ? 0 : key === 'land' ? 4 : 9;
     }
     if (this.blendT <= 0) return target;
     const k = 0.22 + 0.5 * (1 - this.blendT / 9);
@@ -584,7 +606,7 @@ export class Player implements Body {
     let mx = mx0;
     if (this.wallLock > 0 && mx === this.wallLockDir) mx = 0;
 
-    const target = mx * T.runSpeed * (this.landLag > 0 ? 0.35 : 1);
+    const target = mx * (this.sneaking ? T.sneakSpeed : T.runSpeed * (this.landLag > 0 ? 0.35 : 1));
     let accel: number;
     if (this.onGround) accel = mx !== 0 ? T.groundAccel : T.groundDecel;
     else accel = mx !== 0 ? T.airAccel : T.airDecel;
@@ -593,7 +615,7 @@ export class Player implements Body {
     this.vx = approach(this.vx, target, accel * DT);
     if (mx !== 0 && this.wallLock <= 0) this.facing = mx;
 
-    // wall cling — the monkey's tail and hands grip stone
+    // wall cling: hand and foot grip the stone
     const wall = this.onGround ? 0 : wallSide(w.map, this, 2);
     const wantsCling = wall !== 0 && mx0 === wall && this.vy >= -30;
     if (wantsCling) {
@@ -646,7 +668,8 @@ export class Player implements Body {
   private startDash(w: World) {
     this.setState('dash');
     const mx = input.moveX();
-    this.dashDir = this.clinging ? this.facing : mx !== 0 ? mx : this.facing;
+    const thrust = mx === 0 && !this.clinging ? this.mikiriTarget(w) : null;
+    this.dashDir = this.clinging ? this.facing : mx !== 0 ? mx : thrust ? Math.sign(thrust.cx - this.cx) || this.facing : this.facing;
     this.facing = this.dashDir;
     this.vy = 0;
     this.clinging = false;
@@ -661,7 +684,7 @@ export class Player implements Body {
     this.vx = this.dashDir * T.dashSpeed;
     this.vy = 0;
     if (this.t % 2 === 0) {
-      w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, this.t % 4 === 0 ? VERMILION : '#3b302a'));
+      w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#2a2528'));
     }
     this.physics(w);
     if (this.checkMikiri(w)) return;
@@ -690,6 +713,8 @@ export class Player implements Body {
   private startAttack(w: World) {
     const db = this.findDeathblow(w);
     if (db) { this.startDeathblow(w, db); return; }
+    const sk = this.findSilentKill(w);
+    if (sk) { this.startDeathblow(w, sk, true); return; }
     const up = input.held('up'), down = input.held('down');
     let def: AttackDef;
     if (!this.onGround && (down || (!up && this.pogoTargetBelow(w)))) def = ATTACKS.pogo;
@@ -909,7 +934,22 @@ export class Player implements Body {
     return null;
   }
 
-  private startDeathblow(w: World, e: Enemy) {
+  /** A foe that has not noticed Sen, within reach from behind, or right below while Sen is in the air. */
+  findSilentKill(w: World): Enemy | null {
+    const fy = this.y + this.h;
+    for (const e of w.enemies) {
+      if (!e.unaware) continue;
+      const dx = this.cx - e.cx, gap = Math.abs(dx) - e.w / 2 - this.w / 2;
+      const behind = Math.sign(dx) === -e.facing || Math.abs(dx) < 4;
+      if (behind && gap < T.backstabRange && Math.abs(e.feetY - fy) < 30) return e;
+      if (!this.onGround && !this.clinging && this.vy > -80 && e.y - fy > -12 && e.y - fy < 120 && Math.abs(dx) < 52) return e;
+    }
+    return null;
+  }
+
+  private startDeathblow(w: World, e: Enemy, silent = false) {
+    this.silent = silent ? (e.y - (this.y + this.h) > -12 && !this.onGround ? 'above' : 'behind') : null;
+    if (silent) e.seized = 60;
     this.dbTarget = e;
     this.facing = Math.sign(e.cx - this.cx) || this.facing;
     this.setState('deathblow');
@@ -924,11 +964,20 @@ export class Player implements Body {
     const e = this.dbTarget;
     if (!e) { this.setState('normal'); return; }
     // close the distance in one held breath, then the cut
-    const tx = e.cx - this.facing * (e.w / 2 + 12);
+    const tx = e.cx - this.facing * (this.silent === 'above' ? 2 : e.w / 2 + (this.silent ? 5 : 12));
     if (this.t < 11) this.vx = clamp((tx - this.cx) * 14, -520, 520);
     else this.vx = approach(this.vx, 0, 2200 * DT);
-    this.applyGravity();
+    if (this.silent === 'above' && this.t < 13) {
+      // the drop: timed so the blade meets the neck on the strike frame
+      this.vy = clamp((e.y + 10 - (this.y + this.h)) / Math.max(1, 13 - this.t) / DT, -200, 900);
+    } else this.applyGravity();
     this.physics(w);
+    if (this.silent) {
+      if (this.t === 13) this.silentStrike(w, e);
+      if (this.t === 27) { sfx.play('flesh', 0.6); w.particles.blood(e.cx, e.cy - 4, -this.facing, -0.3, 12, 0.8); }
+      if (this.t >= (this.silent === 'above' ? 30 : 44)) { this.dbTarget = null; this.silent = null; this.setState('normal'); }
+      return;
+    }
     if (this.t === 11) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, VERMILION, 0.3));
     if (this.t === 13) {
       w.time.stop(14);
@@ -955,6 +1004,128 @@ export class Player implements Body {
     if (this.t >= 42) { this.dbTarget = null; this.setState('normal'); }
   }
 
+  /** The silent kill lands: no clash, no shout. A held breath, a fountain, and the next foe none the wiser. */
+  private silentStrike(w: World, e: Enemy) {
+    w.time.stop(12);
+    w.time.slowmo(0.5, 0.3);
+    w.screenFlash('#16120f', 0.5);
+    w.camera.addTrauma(0.35);
+    w.camera.kick(0.07);
+    sfx.play('flesh');
+    sfx.play('spurt');
+    input.rumble(220, 0.5, 0.9);
+    const cx = e.cx, cy = e.cy - 4;
+    if (e.bleeds) {
+      w.particles.blood(cx, cy, this.silent === 'above' ? 0 : this.facing, this.silent === 'above' ? -1 : -0.2, 34, 1.2);
+      w.particles.fountain(() => ({ x: e.cx + this.facing * 2, y: e.cy - 8 }), 0.7, this.facing * 0.35, 3.4);
+    }
+    w.fx.push(new TextPop(cx, e.y - 14, 'Silent Kill', '#e8483a', 10, 1));
+    e.deathblow(w);
+    this.gainQi(1);
+  }
+
+  // ───────────────────────── answering perilous attacks
+  /** Would a dash right now answer this thrust? (In reach of one dash, and Sen is in front of the point.) */
+  canMikiri(e: Enemy): boolean {
+    if (!e.perilLive() || e.perilous !== 'thrust') return false;
+    const gap = Math.abs(e.cx - this.cx) - e.w / 2 - this.w / 2;
+    return gap < T.mikiriReach + 80 && Math.abs(e.feetY - (this.y + this.h)) < 60 && e.facing === (Math.sign(this.cx - e.cx) || e.facing);
+  }
+  private mikiriTarget(w: World): Enemy | null {
+    return w.enemies.find((e) => this.canMikiri(e)) ?? null;
+  }
+
+  /** The sweeping foe Sen could spring onto right now (he must be in the air). */
+  kickTarget(w: World): Enemy | null {
+    if (this.onGround || this.clinging) return null;
+    const fy = this.y + this.h;
+    let best: Enemy | null = null, bd = Infinity;
+    for (const e of w.enemies) {
+      if (!e.perilLive() || e.perilous !== 'sweep' || e.kickTaken || e.perilousT < T.kickFrom) continue;
+      const gap = Math.abs(e.cx - this.cx) - e.w / 2 - this.w / 2;
+      if (gap > T.kickReach || fy > e.feetY + 6 || fy < e.y - 110) continue;
+      if (gap < bd) { bd = gap; best = e; }
+    }
+    return best;
+  }
+
+  /**
+   * The right answer to a perilous attack works out of almost anything: mid-swing, from a guard,
+   * or while the dash is still recovering. Reading the sign is the test, not escaping an animation.
+   */
+  private answerPeril(w: World) {
+    const free = this.state === 'normal' || this.state === 'attack' || this.state === 'parry' || this.state === 'dash';
+    if (!free || this.blockStun > 0) return;
+    const foe = this.kickTarget(w);
+    if (foe && (input.buffered('jump', 6) || input.buffered('attack', 6))) {
+      input.consume('jump'); input.consume('attack');
+      this.startKick(foe);
+      return;
+    }
+    if (this.state === 'dash') return;
+    if (input.buffered('dash', 8) && (this.onGround || this.dashAvail)) {
+      const e = this.mikiriTarget(w);
+      const mx = input.moveX();
+      if (e && (mx === 0 || mx === Math.sign(e.cx - this.cx))) { input.consume('dash'); this.startDash(w); return; }
+    }
+    if (this.state !== 'normal' && this.onGround && input.buffered('jump', 6)
+      && w.enemies.some((e) => e.perilLive() && e.perilous === 'sweep' && Math.abs(e.cx - this.cx) < 220)) {
+      input.consume('jump');
+      this.setState('normal');
+      this.jump(w);
+    }
+  }
+
+  /** Jump Kick: spring onto the sweeper's head. */
+  private startKick(e: Enemy) {
+    this.setState('kick');
+    this.counterFoe = e;
+    e.kickTaken = true;
+    this.facing = Math.sign(e.cx - this.cx) || this.facing;
+    this.iframes = Math.max(this.iframes, 36);
+    sfx.play('cloth');
+    sfx.play('dash', 0.6);
+  }
+
+  private stKick(w: World) {
+    const e = this.counterFoe;
+    if (!e || e.dead) { this.setState('normal'); return; }
+    const left = Math.max(1, 9 - this.t);
+    const dx = e.cx - this.facing * 5 - this.cx, dy = e.y + 5 - (this.y + this.h);
+    this.vx = clamp(dx / left / DT, -900, 900);
+    this.vy = clamp(dy / left / DT, -700, 900);
+    this.physics(w);
+    this.onGround = false;
+    if (this.t % 2 === 0) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#2a2528', 0.16));
+    if (this.t < 8 && Math.hypot(dx, dy) > 9) return;
+    // the foot lands
+    this.counterFoe = null;
+    e.perilousT = 999;
+    e.vx = 0;
+    e.addPosture(w, e.postureMax * T.jumpKickPosture * e.answerPostureMult);
+    if (e.state !== 'broken') e.stagger(40);
+    sfx.play('mikiri');
+    sfx.play('heavyHit', 0.5);
+    w.time.stop(9);
+    w.time.slowmo(0.3, 0.35);
+    w.camera.addTrauma(0.35);
+    w.screenFlash('#fff6e0', 0.3);
+    w.fx.push(new TextPop(e.cx, e.y - 14, 'Jump Kick', GOLD, 11, 0.9));
+    w.fx.push(new Ring(e.cx, e.y + 4, 4, 46, 0.3, CREAM, 3));
+    w.particles.sparks(e.cx, e.y + 4, 16, GOLD, -Math.PI / 2, 2.6, 320);
+    input.rumble(160, 0.7, 0.8);
+    this.counterWindow = T.counterWindowFrames;
+    this.gainQi(T.qiPerPerfect);
+    // and springs off it, turning over backwards
+    this.vy = -440;
+    this.vx = -this.facing * 95;
+    this.flipT = 24;
+    this.jumpCut = false;
+    this.dashAvail = true;
+    this.airTop = this.y;
+    this.setState('normal');
+  }
+
   /**
    * Mikiri, the forgiving way: dashing *toward* an enemy whose 危 thrust is coming (late windup
    * or the lunge itself) counters as soon as Sen reaches it, with no need to meet the spear's
@@ -963,11 +1134,11 @@ export class Player implements Body {
   private checkMikiri(w: World): boolean {
     const feet = this.y + this.h;
     for (const e of w.enemies) {
-      if (e.dead || e.perilous !== 'thrust' || e.perilousT < T.mikiriFrom || e.perilousT > T.mikiriUntil) continue;
+      if (!e.perilLive() || e.perilous !== 'thrust' || e.perilousT < T.mikiriFrom) continue;
       const toE = Math.sign(e.cx - this.cx) || this.dashDir;
       if (toE !== this.dashDir || e.facing !== -toE) continue; // dashing into its point, not away
       const gap = Math.abs(e.cx - this.cx) - e.w / 2 - this.w / 2;
-      if (gap > T.mikiriReach || Math.abs(e.feetY - feet) > 44) continue;
+      if (gap > T.mikiriReach || Math.abs(e.feetY - feet) > 60) continue;
       this.startMikiri(w, e, -toE);
       return true;
     }
@@ -977,6 +1148,7 @@ export class Player implements Body {
   /** Mikiri Counter: dash into a perilous thrust and pin the blade underfoot. */
   startMikiri(w: World, attacker: Enemy | null, dir: number) {
     this.setState('mikiri');
+    this.counterFoe = attacker;
     this.facing = -dir || this.facing;
     this.vx = 0;
     this.vy = Math.min(this.vy, 0);
@@ -1000,7 +1172,12 @@ export class Player implements Body {
   }
 
   private stMikiri(w: World) {
-    this.vx = approach(this.vx, 0, 2000 * DT);
+    const e = this.counterFoe;
+    if (e && !e.dead && this.t < 6) {
+      // slide in so the stamp lands on the shaft, however far out the dash was answered
+      const tx = e.cx - this.facing * (e.w / 2 + 15);
+      this.vx = (tx - this.cx) * this.facing > 0 ? clamp((tx - this.cx) * 16, -560, 560) : 0;
+    } else this.vx = approach(this.vx, 0, 3600 * DT);
     this.applyGravity();
     this.physics(w);
     if (this.t >= 22) this.setState('normal');
@@ -1103,7 +1280,7 @@ export class Player implements Body {
     let a = 1;
     if (this.hazardT > 0) a = this.hazardT > 20 ? (this.hazardT - 20) / 20 : 1 - this.hazardT / 20;
     if (this.iframes > 0 && this.state !== 'dash' && this.state !== 'dead' && this.flourish <= 0 && this.state !== 'skill'
-      && this.state !== 'deathblow' && this.state !== 'mikiri') {
+      && this.state !== 'deathblow' && this.state !== 'mikiri' && this.state !== 'kick' && this.counterWindow <= 0) {
       if (Math.floor(this.iframes / 3) % 2 === 0) a *= 0.35;
     }
     ctx.globalAlpha = a;

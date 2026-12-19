@@ -2,7 +2,13 @@ import { Rect, Vec } from '../core/math';
 import { TileMap, TILE } from '../physics/tilemap';
 
 export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero';
-export interface EntitySpawn { type: SpawnType; x: number; y: number }
+export interface EntitySpawn {
+  type: SpawnType; x: number; y: number;
+  /** starts facing this way (default: left, toward the way in) */
+  facing?: 1 | -1;
+  /** keeps its post: never strolls or turns round while unaware */
+  posted?: boolean;
+}
 export interface SignDef { x: number; y: number; text: string }
 export interface AreaDef { rect: Rect; title: string; sub: string; tint: number }
 
@@ -113,9 +119,10 @@ export function buildLevel01(): LevelDef {
     ],
     entities: [
       { type: 'dummy', x: tx(15), y: ty(30) },
-      { type: 'husk', x: tx(50), y: ty(30) },
+      // the first soldier stands with his back to the way in: a silent kill for the taking
+      { type: 'husk', x: tx(50), y: ty(30), facing: 1, posted: true },
       { type: 'husk', x: tx(75), y: ty(10) },
-      { type: 'spear', x: tx(85), y: ty(10) },
+      { type: 'spear', x: tx(85), y: ty(10), facing: 1 },
       { type: 'ronin', x: tx(94), y: ty(10) },
       { type: 'kagero', x: tx(84), y: ty(20) },
       { type: 'archer', x: tx(113), y: 150 },
@@ -138,7 +145,8 @@ export function buildLevel01(): LevelDef {
       { x: tx(17), y: ty(25.6), text: '{parry} as the blade glints = Deflect  ·  hold {parry} = Guard (costs posture)' },
       { x: tx(36), y: ty(24.8), text: 'Spamming {attack} into a guard gets deflected. Fill the posture bar, then {attack} = Deathblow' },
       { x: tx(27), y: ty(27), text: '{dash} dash: passes through attacks' },
-      { x: tx(46), y: ty(25.4), text: '危 Perilous: thrust = {dash} INTO it (Mikiri)  ·  sweep = jump  ·  grab = {dash} away' },
+      { x: tx(46), y: ty(25.4), text: 'His back is turned. Hold {down} to sneak up, then {attack} = Silent Kill' },
+      { x: tx(83), y: ty(4.2), text: 'Red point = {dash} INTO it (Mikiri)  ·  Amber arc = {jump}, then {jump} again = Jump Kick' },
       { x: tx(51.5), y: ty(27.2), text: 'Cling to a wall, {jump} to kick to the other  ·  zig-zag up' },
       { x: tx(38.5), y: ty(20.9), text: 'Gold ring in reach: {hook} = grappling hook  ·  {jump} lets go' },
       { x: tx(70), y: ty(7), text: '{ripple} Ripple  ·  {bolt} Bolt  ·  {fang} Fang  ·  hold {heal} heal' },

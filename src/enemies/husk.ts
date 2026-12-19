@@ -1,5 +1,6 @@
 import { rand, vrot, Vec } from '../core/math';
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { SlashArc } from '../render/fx';
 import { CREAM } from '../render/particles';
 import { blob, limb, poly, stroke } from '../render/inkBrush';
@@ -25,6 +26,7 @@ export class Husk extends Enemy {
     this.deflectStagger = 28;
     this.guardSkill = 0.12;
     this.deflectSkill = 0.2;
+    this.stalkable = true;
   }
 
   think(w: World) {
@@ -33,9 +35,8 @@ export class Husk extends Enemy {
     if (this.cd > 0) this.cd--;
     switch (this.state) {
       case 'idle':
-        this.vx = Math.sin(this.t * 0.02) > 0.6 ? this.facing * 30 : 0;
-        if (this.t % 160 === 0) this.facing *= -1;
-        if (adx < 260 && ady < 90 && p.state !== 'dead') this.setState('chase');
+        this.patrol(30, 80);
+        if (this.notices(w, 260, 90)) this.setState('chase');
         break;
       case 'chase':
         this.facePlayer(w);
@@ -66,7 +67,7 @@ export class Husk extends Enemy {
       case 'redWindup':
         this.vx = -this.facing * 12;
         if (this.t === 0) { this.announcePerilous('thrust'); this.facePlayer(w); }
-        if (this.t >= 34) this.setState('thrust');
+        if (this.t >= T.perilWindup) this.setState('thrust');
         break;
       case 'thrust':
         this.vx = this.facing * 340;

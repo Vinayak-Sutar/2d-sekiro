@@ -1,11 +1,12 @@
-import { Rect, Vec, approach } from '../core/math';
-import { Body, moveX, moveY, onGround, MOVE_LAND } from '../physics/collide';
+import { Rect, Vec, approach, clamp } from '../core/math';
+import { Body, lineOfSight, moveX, moveY, onGround, MOVE_LAND } from '../physics/collide';
 import { Hitbox, Perilous, hitbox } from '../combat/hitbox';
 import { sfx } from '../core/audio';
 import { INK, VERMILION, GOLD } from '../render/particles';
 import { Ring } from '../render/fx';
 import { T } from '../tuning';
 import { drawPromptLine } from '../ui/prompts';
+import { drawPerilBadge, drawPerilGround, perilCap, perilRgb } from '../ui/perilCue';
 import type { World } from '../world';
 
 export const DT = 1 / 60;
@@ -65,9 +66,12 @@ export abstract class Enemy implements Body {
   hitStreak = 0;
   hitStreakT = 999;
   blockStreak = 0;
-  /** Recent perilous announcement, for the red 危 above the head. */
+  /** The latest perilous announcement, frames since it, and the frame its blow lands (see ui/perilCue). */
   perilous: Perilous | null = null;
   perilousT = 999;
+  perilHit = 44;
+  /** State changes since the announcement: 0 = winding up, 1 = striking, 2+ = over. */
+  perilHops = 0;
   /** Last time something showed this enemy's bars (hit, posture), for fading them in/out. */
   barsT = 999;
   kickTaken = false;
@@ -77,7 +81,20 @@ export abstract class Enemy implements Body {
   answerPostureMult = 1;
   /** Duelists keep their vitality resistance while merely staggered (only a broken stance bares them). */
   staggerKeepsVitality = false;
-  /** Raise the 危 / posture marks above tall heads and hats. */
+  // ── Awareness (stealth) ──
+  /** Can be crept up on: idles unaware until it sees or hears Sen. */
+  stalkable = false;
+  /** 0..1, filled by sight and sound. At 1 it notices Sen. */
+  alert = 0;
+  /** frames since it noticed Sen (for the "!") */
+  noticeT = 999;
+  /** frames since it last had a clear view of Sen */
+  private lostT = 0;
+  /** Frames left frozen in Sen's grip during a silent kill. */
+  seized = 0;
+  /** Keeps its post (no strolling or turning round). */
+  posted = false;
+  /** Raise the peril / posture marks above tall heads and hats. */
   markLift = 0;
   name = 'Enemy';
   /** Flesh and blood (false for constructs: posts, lanterns, the bronze Sentinel). */
@@ -102,7 +119,90 @@ export abstract class Enemy implements Body {
 
   /** Set when the state changed this frame, so the new state's first think() sees t = 0. */
   private fresh = false;
-  setState(s: string) { this.state = s; this.t = 0; this.fresh = true; }
+  setState(s: string) {
+    this.state = s; this.t = 0; this.fresh = true;
+    if (s === 'idle') this.alert = 0;
+    if (this.perilous && this.perilousT < 900) {
+      this.perilHops++;
+      // an interrupted or finished attack stops being perilous at once (a sweep keeps a moment for a late kick)
+      if (s === 'stagger' || s === 'flinch' || s === 'broken' || s === 'guard') this.perilousT = 999;
+      else if (this.perilHops >= 2) this.perilousT = this.perilous === 'sweep' ? Math.max(this.perilousT, T.kickUntil - 14) : 999;
+    }
+  }
+
+  /** A perilous attack is coming or landing: the matching answer works now. */
+  perilLive(): boolean {
+    return !this.dead && this.perilous !== null && this.perilousT <= perilCap(this.perilous);
+  }
+
+  // ───────────────────────── awareness
+  /** Has not noticed Sen: open to a silent kill from behind or above. */
+  get unaware(): boolean { return this.stalkable && !this.dead && this.state === 'idle'; }
+
+  /** Clear view of Sen (both ways of facing). */
+  private hasView(w: World): boolean {
+    return lineOfSight(w.map, { x: this.cx, y: this.y + 8 }, { x: w.player.cx, y: w.player.cy });
+  }
+
+  /**
+   * Idle senses, called every idle frame; true on the frame Sen is noticed.
+   * Eyes: ahead only, quicker when close, slower when Sen sneaks. Ears: footsteps and swings nearby, any side.
+   */
+  protected notices(w: World, range: number, dy: number): boolean {
+    const p = w.player;
+    if (p.state === 'dead' || this.seized > 0) return false;
+    if (!this.stalkable) return this.distX(w) < range && this.distY(w) < dy;
+    const dx = p.cx - this.cx, adx = Math.abs(dx);
+    const front = Math.sign(dx) === this.facing;
+    let rate = 0;
+    if (front && adx < range && this.distY(w) < dy && this.hasView(w)) {
+      const near = 1 - adx / range;
+      rate = (0.026 + 0.16 * near * near) * (p.sneaking ? 0.5 : 1);
+    } else if (adx < T.hearRange && this.distY(w) < 56) {
+      const loud = p.state === 'attack' || p.state === 'skill' || p.state === 'dash';
+      if (loud) rate = 0.03;
+      else if (p.onGround && Math.abs(p.vx) > 110) rate = 0.02;
+    }
+    this.alert = clamp(this.alert + (rate > 0 ? rate : -0.005), 0, 1);
+    if (this.alert < 1) return false;
+    this.alarm(w);
+    return true;
+  }
+
+  private alarm(w: World) {
+    this.alert = 1;
+    this.noticeT = 0;
+    this.lostT = 0;
+    this.facePlayer(w);
+    sfx.play('alert');
+  }
+
+  /** Something gave Sen away (a blow, a shot): into the fight at once. */
+  notice(w: World) {
+    this.alarm(w);
+    this.setState(this.recoverState());
+  }
+
+  /** Idle routine: stand, look the other way, stroll a little, and repeat. Walks home if it strayed. */
+  protected patrol(speed: number, radius: number) {
+    this.vx = 0;
+    if (this.posted || this.seized > 0) return;
+    const off = this.cx - this.spawnX;
+    if (Math.abs(off) > radius + 24) { this.facing = -Math.sign(off); this.vx = this.facing * speed * 1.6; return; }
+    if (this.alert > 0.15) return; // "what was that?": stops and listens
+    const c = Math.floor(this.t + Math.abs(this.spawnX) * 0.37) % 250; // each on his own rhythm
+    if (c === 160) this.facing *= -1;
+    if (c > 160 && off * this.facing < radius) this.vx = this.facing * speed;
+  }
+
+  /** In the fight but out of sight for long enough: gives up and goes back to its post. */
+  private tickLost(w: World) {
+    if (!this.stalkable || this.state === 'idle') { this.lostT = 0; return; }
+    if (w.frame % 6 !== 0) return;
+    this.lostT = this.hasView(w) ? 0 : this.lostT + 6;
+    if (this.lostT > 200 && this.state === this.recoverState()) { this.lostT = 0; this.setState('idle'); }
+  }
+
 
   update(w: World) {
     this.px = this.x; this.py = this.y;
@@ -115,7 +215,10 @@ export abstract class Enemy implements Body {
       return;
     }
     this.fresh = false;
+    if (this.seized > 0) { this.seized--; this.vx = 0; this.physics(w); return; }
     this.tickPosture(w);
+    this.tickLost(w);
+    this.noticeT++;
     if (this.state === 'broken') this.vx *= 0.85;
     else if (this.state === 'guard' && !this.ownGuardState) this.guardThink(w);
     else this.think(w);
@@ -249,16 +352,18 @@ export abstract class Enemy implements Body {
     this.die(w);
   }
 
-  /** Red 危 and warning tone: this attack cannot be guarded, only answered. */
-  announcePerilous(kind: Perilous) {
+  /** Sign and warning tone (one per kind): this attack cannot be guarded, only answered. Lands at `hit`. */
+  announcePerilous(kind: Perilous, hit = T.perilWindup) {
     this.perilous = kind;
     this.perilousT = 0;
+    this.perilHit = hit;
+    this.perilHops = 0;
     this.kickTaken = false;
-    sfx.play('redWarn');
+    sfx.play(kind === 'thrust' ? 'warnThrust' : kind === 'sweep' ? 'warnSweep' : 'redWarn');
   }
 
   canGuard(): boolean {
-    return this.guardSkill > 0 && this.guardStates.includes(this.state);
+    return this.guardSkill > 0 && !this.unaware && this.guardStates.includes(this.state);
   }
 
   /** Subclasses that draw/handle their own 'guard' state set this. */
@@ -289,6 +394,7 @@ export abstract class Enemy implements Body {
   receiveHit(hb: Hitbox, w: World): HitResult {
     if (this.dead || this.invuln) return 'immune';
     this.barsT = 0;
+    const ambush = this.unaware;
     // Guard / deflect: hits from the front, in a neutral state, against an enemy that knows how.
     // Each hit in a quick flurry raises the odds, so spam meets a wall and then a deflect.
     const guardable = hb.kind === 'slash' || hb.kind === 'heavy' || hb.kind === 'spin';
@@ -313,7 +419,8 @@ export abstract class Enemy implements Body {
     }
     this.hitStreak++;
     this.hitStreakT = 0;
-    const mult = this.state === 'stagger' || this.state === 'broken' ? 1.5 : 1;
+    const mult = this.state === 'stagger' || this.state === 'broken' ? 1.5 : ambush ? T.ambushMult : 1;
+    if (ambush) this.notice(w);
     const bare = this.state === 'broken' || (this.state === 'stagger' && !this.staggerKeepsVitality);
     this.hp -= hb.damage * mult * (bare ? 1 : this.vitalityMult);
     if (hb.kind !== 'pogo' || this.state !== 'broken') this.addPosture(w, hb.damage * T.hitPostureMult);
@@ -373,6 +480,7 @@ export abstract class Enemy implements Body {
       ctx.globalAlpha = 1;
       return;
     }
+    drawPerilGround(ctx, this, fx, fy);
     this.drawBody(ctx, fx, fy, c, w);
     this.drawSekiroMarks(ctx, fx, this.y + iy - this.markLift, w);
     if (this.state === 'stagger') {
@@ -388,39 +496,58 @@ export abstract class Enemy implements Body {
     }
   }
 
-  /** Posture + vitality bars, the red 危 and the Deathblow seal, Sekiro-style. */
-  drawSekiroMarks(ctx: CanvasRenderingContext2D, fx: number, top: number, w: World) {
-    if (this.passive) return;
-    // red 危: perilous attack incoming
-    if (this.perilous && this.perilousT < 46) {
-      const k = this.perilousT < 6 ? this.perilousT / 6 : this.perilousT > 34 ? (46 - this.perilousT) / 12 : 1;
-      const s = 1 + Math.max(0, 1 - this.perilousT / 5) * 0.6;
+  /** Unaware: a "?" that fills as it grows suspicious, and the silent-kill mark when Sen is in place. "!" on notice. */
+  private drawAwareness(ctx: CanvasRenderingContext2D, fx: number, top: number, w: World) {
+    if (this.noticeT < 34 && this.stalkable) {
+      const k = this.noticeT < 24 ? 1 : 1 - (this.noticeT - 24) / 10;
+      const s = 1 + Math.max(0, 1 - this.noticeT / 6) * 0.8;
       ctx.save();
       ctx.globalAlpha = k;
-      ctx.translate(fx, top - 22);
+      ctx.translate(fx, top - 20);
       ctx.scale(s, s);
-      ctx.fillStyle = 'rgba(20,6,4,0.75)';
-      ctx.beginPath(); ctx.arc(0, 0, 9.5, 0, Math.PI * 2); ctx.fill();
-      ctx.font = 'bold 13px "Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP", serif';
+      ctx.font = 'bold 17px "Trebuchet MS", "Segoe UI", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 2.4; ctx.strokeStyle = '#2a0805';
-      ctx.strokeText('危', 0, 0.5);
-      ctx.fillStyle = '#ff3b26';
-      ctx.fillText('危', 0, 0.5);
+      ctx.lineWidth = 3.4; ctx.lineJoin = 'round'; ctx.strokeStyle = '#16120f';
+      ctx.strokeText('!', 0, 0);
+      ctx.fillStyle = '#ff3b26'; ctx.fillText('!', 0, 0);
       ctx.restore();
-      // what to do, with the real key: shown while the answer still matters
-      if (this.perilousT < 60) {
-        const hint = this.perilous === 'thrust' ? 'thrust: {dash} INTO it'
-          : this.perilous === 'sweep' ? 'sweep: {jump} over it' : 'grab: {dash} away';
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, this.perilousT / 4);
-        ctx.fillStyle = 'rgba(20,6,4,0.7)';
-        const wHint = this.perilous === 'thrust' ? 74 : 66;
-        ctx.beginPath(); ctx.roundRect(fx - wHint / 2, top - 46, wHint, 13, 4); ctx.fill();
-        drawPromptLine(ctx, fx, top - 39.5, hint, 7, '#ffd2c4');
-        ctx.restore();
-      }
     }
+    if (!this.unaware) return;
+    const open = w.player.findSilentKill(w) === this;
+    if (this.alert > 0.03) {
+      ctx.save();
+      ctx.font = 'bold 14px "Trebuchet MS", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const y = top - (open ? 32 : 19);
+      ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = '#16120f';
+      ctx.strokeText('?', fx, y);
+      ctx.fillStyle = '#cfc4aa'; ctx.fillText('?', fx, y);
+      ctx.beginPath(); ctx.rect(fx - 9, y + 8 - 16 * this.alert, 18, 16 * this.alert + 1); ctx.clip();
+      ctx.fillStyle = this.alert > 0.65 ? '#ff5a1f' : '#f0a020'; ctx.fillText('?', fx, y);
+      ctx.restore();
+    }
+    if (!open) return;
+    // the mark: a red point on the back, and the key
+    const pulse = 0.75 + Math.sin(w.frame * 0.3) * 0.25, cy = this.y + this.h * 0.36;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(fx, cy, 1, fx, cy, 18);
+    g.addColorStop(0, `rgba(255,50,30,${0.75 * pulse})`);
+    g.addColorStop(1, 'rgba(255,30,10,0)');
+    ctx.fillStyle = g; ctx.fillRect(fx - 18, cy - 18, 36, 36);
+    ctx.restore();
+    ctx.fillStyle = '#16120f'; ctx.beginPath(); ctx.arc(fx, cy, 4.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e8261a'; ctx.beginPath(); ctx.arc(fx, cy, 3.4 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(20,6,4,0.78)';
+    ctx.beginPath(); ctx.roundRect(fx - 44, top - 20, 88, 14, 4); ctx.fill();
+    drawPromptLine(ctx, fx, top - 13, '{attack} Silent Kill', 7.5, '#ffd2c4');
+  }
+
+  /** Posture + vitality bars, the peril badge and the Deathblow seal, Sekiro-style. */
+  drawSekiroMarks(ctx: CanvasRenderingContext2D, fx: number, top: number, w: World) {
+    if (this.passive) return;
+    if (this.perilLive() && this.perilHops < 2) drawPerilBadge(ctx, fx, top - 24, this.perilous!, this.perilousT, this.perilHit, this.facing);
+    this.drawAwareness(ctx, fx, top, w);
     // Deathblow seal
     if (this.state === 'broken' && !this.dead) {
       const pulse = 0.75 + Math.sin(w.frame * 0.3) * 0.25;
@@ -475,8 +602,9 @@ export abstract class Enemy implements Body {
     ctx.globalCompositeOperation = 'lighter';
     const r = Math.max(this.w, this.h) * 0.9;
     const g = ctx.createRadialGradient(fx, fy - this.h / 2, 2, fx, fy - this.h / 2, r);
-    g.addColorStop(0, `rgba(255,60,40,${0.55 * k * pulse})`);
-    g.addColorStop(1, 'rgba(255,40,20,0)');
+    const rgb = perilRgb(this.perilous);
+    g.addColorStop(0, `rgba(${rgb},${0.55 * k * pulse})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g;
     ctx.fillRect(fx - r, fy - this.h / 2 - r, r * 2, r * 2);
     ctx.restore();

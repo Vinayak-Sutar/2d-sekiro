@@ -1,3 +1,4 @@
+import { PERIL, nearestPeril } from './perilCue';
 import { input, Action } from '../core/input';
 import { T } from '../tuning';
 import { skillFor } from '../skills/registry';
@@ -443,18 +444,18 @@ export class TouchControls {
   private cue(b: Btn, w: World): { color: string; text?: string; pulse: boolean; dim: boolean; ring?: number } {
     const p = w.player;
     const none = { color: '', pulse: false, dim: false };
-    const perilNear = (kinds: string[]) => w.enemies.some((e) => !e.dead && e.perilous && kinds.includes(e.perilous) && e.perilousT < 50
-      && Math.abs(e.cx - p.cx) < 320 && Math.abs(e.cy - p.cy) < 120);
+    const peril = nearestPeril(w)?.perilous;
     switch (b.id) {
       case 'dash':
-        if (perilNear(['thrust'])) return { color: '#ff3b26', text: 'MIKIRI', pulse: true, dim: false };
-        if (perilNear(['grab'])) return { color: '#ff3b26', text: 'DODGE', pulse: true, dim: false };
+        if (peril === 'thrust') return { color: PERIL.thrust.color, text: 'MIKIRI', pulse: true, dim: false };
+        if (peril === 'grab') return { color: PERIL.grab.color, text: 'DODGE', pulse: true, dim: false };
         return { ...none, dim: p.dashCD > 0, ring: p.dashCD > 0 ? 1 - p.dashCD / T.dashCooldownFrames : undefined };
       case 'jump':
-        if (perilNear(['sweep'])) return { color: '#ff3b26', text: 'JUMP!', pulse: true, dim: false };
+        if (peril === 'sweep') return { color: PERIL.sweep.color, text: p.kickTarget(w) ? 'KICK!' : 'JUMP!', pulse: true, dim: false };
         return none;
       case 'attack':
         if (p.findDeathblow(w)) return { color: '#ff3b26', text: 'DEATHBLOW', pulse: true, dim: false };
+        if (p.findSilentKill(w)) return { color: '#ff3b26', text: 'SILENT KILL', pulse: true, dim: false };
         if (p.counterWindow > 0) return { color: '#e8b04a', text: 'COUNTER', pulse: true, dim: false };
         return none;
       case 'parry':

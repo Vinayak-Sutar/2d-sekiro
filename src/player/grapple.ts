@@ -1,6 +1,7 @@
 import { T } from '../tuning';
 import { TAU, Vec } from '../core/math';
 import { TILE, TileMap } from '../physics/tilemap';
+import { lineOfSight } from '../physics/collide';
 import { drawPromptLine } from '../ui/prompts';
 import { GOLD, INK } from '../render/particles';
 import type { World } from '../world';
@@ -86,17 +87,6 @@ export class Anchor {
       ctx.restore();
     }
   }
-}
-
-/** Is the straight line between a and b free of solid tiles (ignoring the last few px at b)? */
-function lineOfSight(map: TileMap, a: Vec, b: Vec): boolean {
-  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-  const n = Math.ceil(d / 8);
-  for (let i = 1; i < n - 1; i++) {
-    const k = i / n;
-    if (map.solidAt(a.x + dx * k, a.y + dy * k)) return false;
-  }
-  return true;
 }
 
 /** The hook point Sen would throw at right now, or null. Prefers points ahead of Sen, then nearer. */

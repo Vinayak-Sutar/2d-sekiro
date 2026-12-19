@@ -1,5 +1,6 @@
 import { rand, vrot } from '../core/math';
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { Hitbox } from '../combat/hitbox';
 import { Ring, SlashArc, TextPop } from '../render/fx';
 import { CREAM, VERMILION } from '../render/particles';
@@ -32,6 +33,7 @@ export class OniMonk extends Enemy {
     this.deflectStagger = 0;
     this.guardSkill = 0;
     this.qiDrop = 2;
+    this.stalkable = true;
   }
 
   recoverState() { return 'walk'; }
@@ -63,8 +65,8 @@ export class OniMonk extends Enemy {
     const adx = this.distX(w), ady = this.distY(w);
     switch (this.state) {
       case 'idle':
-        this.vx = 0;
-        if (adx < 260 && ady < 110 && p.state !== 'dead') this.setState('walk');
+        this.patrol(24, 90);
+        if (this.notices(w, 260, 110)) this.setState('walk');
         break;
       case 'walk':
         this.facePlayer(w);
@@ -116,7 +118,7 @@ export class OniMonk extends Enemy {
       case 'grabW':
         this.vx = 0;
         if (this.t === 0) { this.announcePerilous('grab'); this.facePlayer(w); }
-        if (this.t >= 32) this.setState('grab');
+        if (this.t >= T.perilWindup) this.setState('grab');
         break;
       case 'grab':
         this.vx = this.t < 12 ? this.facing * 300 : this.vx * 0.8;
@@ -150,7 +152,7 @@ export class OniMonk extends Enemy {
       case 'stompW':
         this.vx = 0;
         if (this.t === 0) { this.announcePerilous('sweep'); this.facePlayer(w); }
-        if (this.t >= 34) this.setState('stomp');
+        if (this.t >= T.perilWindup) this.setState('stomp');
         break;
       case 'stomp':
         if (this.t === 0) {

@@ -1,5 +1,6 @@
 import { rand, vrot, Vec } from '../core/math';
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { SlashArc } from '../render/fx';
 import { blob, limb, poly, stroke } from '../render/inkBrush';
 import { Col, Enemy } from './enemy';
@@ -29,6 +30,7 @@ export class Spearman extends Enemy {
     this.deflectSkill = 0.15;
     this.guardStates = ['idle', 'space', 'guard'];
     this.qiDrop = 1;
+    this.stalkable = true;
   }
 
   recoverState() { return 'space'; }
@@ -38,8 +40,8 @@ export class Spearman extends Enemy {
     const adx = this.distX(w), ady = this.distY(w);
     switch (this.state) {
       case 'idle':
-        this.vx = 0;
-        if (adx < 260 && ady < 90 && p.state !== 'dead') this.setState('space');
+        this.patrol(28, 90);
+        if (this.notices(w, 260, 90)) this.setState('space');
         break;
       case 'space': {
         this.facePlayer(w);
@@ -83,7 +85,7 @@ export class Spearman extends Enemy {
       case 'lungeW':
         this.vx = -this.facing * 20;
         if (this.t === 0) { this.announcePerilous('thrust'); this.facePlayer(w); }
-        if (this.t >= 32) this.setState('lunge');
+        if (this.t >= T.perilWindup) this.setState('lunge');
         break;
       case 'lunge':
         this.vx = this.facing * 460;
@@ -93,8 +95,8 @@ export class Spearman extends Enemy {
         break;
       case 'reapW':
         this.vx = 0;
-        if (this.t === 0) { this.announcePerilous('sweep'); this.facePlayer(w); }
-        if (this.t >= 28) this.setState('reap');
+        if (this.t === 0) { this.announcePerilous('sweep', T.perilWindup - 4); this.facePlayer(w); }
+        if (this.t >= T.perilWindup - 4) this.setState('reap');
         break;
       case 'reap':
         if (this.t === 0) {

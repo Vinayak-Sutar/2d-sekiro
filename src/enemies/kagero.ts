@@ -53,6 +53,7 @@ export class Kagero extends Ronin {
     this.guardSkill = 0.5;
     this.deflectSkill = 0.5;
     this.qiDrop = 3;
+    this.stalkable = false; // he is waiting for you: no duel ends before it starts
     this.bodyScale = 1.12;
     this.reach = 1.2;
     this.bladeLen = 46;
@@ -295,8 +296,8 @@ export class Kagero extends Ronin {
         break;
       case 'thrustW':
         if (this.grounded) this.vx = -this.facing * 14;
-        if (this.t === 0) { this.announcePerilous('thrust'); this.facePlayer(w); }
-        if (this.t >= this.wl(34)) this.setState('thrust');
+        if (this.t === 0) { this.announcePerilous('thrust', this.wl(T.perilWindup)); this.facePlayer(w); }
+        if (this.t >= this.wl(T.perilWindup)) this.setState('thrust');
         break;
       case 'thrust':
         this.vx = this.facing * 440;
@@ -306,8 +307,8 @@ export class Kagero extends Ronin {
         break;
       case 'sweepW':
         this.vx = 0;
-        if (this.t === 0) { this.announcePerilous('sweep'); this.facePlayer(w); }
-        if (this.t >= this.wl(30)) this.setState('sweep');
+        if (this.t === 0) { this.announcePerilous('sweep', this.wl(T.perilWindup - 4)); this.facePlayer(w); }
+        if (this.t >= this.wl(T.perilWindup - 4)) this.setState('sweep');
         break;
       case 'sweep':
         if (this.t === 0) {

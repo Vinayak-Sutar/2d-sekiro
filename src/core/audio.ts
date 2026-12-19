@@ -13,7 +13,7 @@ export type SfxName =
   | 'swish' | 'swishHeavy' | 'hit' | 'heavyHit' | 'clang' | 'perfect' | 'block'
   | 'jump' | 'land' | 'dash' | 'wallGrab' | 'pogo'
   | 'ripple' | 'bolt' | 'boltBurst' | 'rising' | 'heal' | 'qi' | 'fizzle'
-  | 'hurt' | 'enemyDie' | 'windup' | 'redWarn' | 'shoot' | 'counter'
+  | 'hurt' | 'enemyDie' | 'windup' | 'redWarn' | 'warnThrust' | 'warnSweep' | 'alert' | 'shoot' | 'counter'
   | 'gate' | 'roar' | 'shrine' | 'death' | 'slam'
   // posture duel
   | 'postureBreak' | 'deflected' | 'deathblow' | 'mikiri' | 'guardBreak'
@@ -405,6 +405,22 @@ class Sfx {
         this.osc('sawtooth', 160, 150, 0.35, 0.16 * k);
         this.osc('sawtooth', 167, 158, 0.35, 0.12 * k);
         this.nz('bandpass', 700, 500, 3, 0.3, 0.15 * k);
+        break;
+      case 'warnThrust':
+        // a blade's whine climbing to a point
+        this.osc('sawtooth', 150, 160, 0.3, 0.12 * k);
+        this.osc('square', 620, 1240, 0.16, 0.05 * k);
+        this.osc('square', 930, 1860, 0.16, 0.05 * k, 0.13);
+        break;
+      case 'warnSweep':
+        // two low drum beats rolling downward: "feet!"
+        this.osc('sine', 190, 70, 0.22, 0.55 * k);
+        this.osc('sine', 150, 55, 0.26, 0.55 * k, 0.12);
+        this.nz('bandpass', 900, 260, 1.4, 0.32, 0.16 * k);
+        break;
+      case 'alert':
+        this.osc('triangle', 880, 1320, 0.09, 0.14 * k);
+        this.osc('triangle', 1320, 1300, 0.22, 0.12 * k, 0.07);
         break;
       case 'shoot':
         this.osc('triangle', 500 * r, 200, 0.15, 0.15 * k);

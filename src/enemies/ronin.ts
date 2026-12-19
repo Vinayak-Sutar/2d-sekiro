@@ -1,5 +1,6 @@
 import { rand, vrot, Vec } from '../core/math';
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { Hitbox } from '../combat/hitbox';
 import { SlashArc } from '../render/fx';
 import { CREAM } from '../render/particles';
@@ -52,6 +53,7 @@ export class Ronin extends Enemy {
     this.guardStates = ['stance', 'guard', 'idle'];
     this.guardLen = 20;
     this.qiDrop = 1.5;
+    this.stalkable = true;
   }
 
   recoverState() { return 'stance'; }
@@ -97,8 +99,8 @@ export class Ronin extends Enemy {
     const adx = this.distX(w), ady = this.distY(w);
     switch (this.state) {
       case 'idle':
-        this.vx = 0;
-        if (adx < 240 && ady < 90 && p.state !== 'dead') this.setState('stance');
+        this.patrol(26, 70);
+        if (this.notices(w, 250, 90)) this.setState('stance');
         break;
       case 'stance': {
         // keep sword's reach: step in when far, give ground when crowded, a slow sway in between
@@ -160,7 +162,7 @@ export class Ronin extends Enemy {
       case 'thrustW':
         this.vx = -this.facing * 14;
         if (this.t === 0) { this.announcePerilous('thrust'); this.facePlayer(w); }
-        if (this.t >= 34) this.setState('thrust');
+        if (this.t >= T.perilWindup) this.setState('thrust');
         break;
       case 'thrust':
         this.vx = this.facing * 420;
@@ -170,8 +172,8 @@ export class Ronin extends Enemy {
         break;
       case 'sweepW':
         this.vx = 0;
-        if (this.t === 0) { this.announcePerilous('sweep'); this.facePlayer(w); }
-        if (this.t >= 30) this.setState('sweep');
+        if (this.t === 0) { this.announcePerilous('sweep', T.perilWindup - 4); this.facePlayer(w); }
+        if (this.t >= T.perilWindup - 4) this.setState('sweep');
         break;
       case 'sweep':
         if (this.t === 0) {

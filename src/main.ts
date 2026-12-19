@@ -129,7 +129,7 @@ function drawTitle(viewW: number) {
   ctx.fillRect(viewW / 2 - 90, 152, 180, 3);
   ctx.font = `italic 11px ${FONT}`;
   ctx.fillStyle = '#e9d9b4';
-  ctx.fillText('an ember shinobi’s blade — combat prototype', viewW / 2, 172);
+  ctx.fillText('a lone shinobi’s blade — combat prototype', viewW / 2, 172);
   ctx.globalAlpha = 0.6 + Math.sin(titleT * 3) * 0.35;
   ctx.font = `italic 12px ${FONT}`;
   ctx.fillText(touch.active ? 'tap to begin' : 'press any key or button', viewW / 2, 230);
@@ -147,28 +147,33 @@ function drawPause(viewW: number) {
   ctx.textAlign = 'center';
   ctx.font = `italic 24px ${FONT}`;
   ctx.fillStyle = '#f3e7cc';
-  ctx.fillText('Paused', viewW / 2, 60);
+  ctx.fillText('Paused', viewW / 2, touch.active ? 60 : 44);
   const onTouch = touch.active;
   const rows: [string, string, string][] = onTouch ? [
     ['Move · aim (stick ▲/▼ + Strike)', 'left half: drag', ''],
     ['Deflect (tap at the glint) · Guard (hold)', 'Deflect 弾', 'ring = your posture'],
-    ['Dash · 危 Mikiri (dash INTO a thrust)', 'Dash 疾', 'glows red on 危'],
+    ['Dash · Mikiri (dash INTO a red thrust)', 'Dash 疾', 'glows red'],
+    ['Amber sweep: jump, then jump again to kick', 'Jump 跳', 'glows amber'],
+    ['Sneak up from behind = silent kill', 'hold ▼, then Strike 斬', 'glows red'],
     ['Counter after a deflect · Deathblow', 'Strike 斬', 'glows gold / red'],
     ['Bolt · Ripple · Fang · hold Heal', '焔 · 震 · 牙 · 息', 'gold dots = Qi cost'],
     ['Wall climb · drop through', 'push into wall + Jump · ▼ + Jump', ''],
     ['Roll your thumb Strike ↔ Deflect', 'no need to lift', ''],
   ] : [
     ['Move', 'A/D or ←/→', 'Left stick / D-pad'],
-    ['Jump (hold = higher)', 'Space / K / Z', 'A'],
+    ['Jump (hold = higher)', 'Space / K', 'A'],
     ['Attack (W/S to aim; above a lantern = bounce)', 'Left click / J', 'X'],
-    ['Deflect (tap at the glint) · Guard (hold)', 'Right click / L', 'RB or LT'],
+    ['Deflect (tap at the glint) · Guard (hold)', 'Right click / L', 'RB'],
     ['Dash (i-frames)', 'Shift / V', 'B or RT'],
     ['Ember Bolt · 1 Qi', 'Q', 'Y'],
     ['Earth Ripple · 2 Qi', 'E', 'Y + ↓'],
     ['Rising Fang · 1 Qi', 'R', 'Y + ↑'],
-    ['Heal (hold, 2 Qi)', 'F', 'LB'],
+    ['Heal (hold, 2 Qi)', 'Z', 'LB'],
+    ['Grappling hook (gold ring)', 'F', 'LT'],
+    ['Sneak · then attack from behind = silent kill', 'hold S / ↓', 'hold ↓'],
     ['Counter (after a deflect) · Deathblow (posture broken)', 'Attack', 'X'],
-    ['危 Mikiri: dash INTO a thrust · jump a sweep · dodge a grab', 'Shift', 'B'],
+    ['Red thrust: dash INTO it (Mikiri)', 'Shift', 'B'],
+    ['Amber sweep: jump, then jump again = jump kick', 'Space, Space', 'A, A'],
     ['Wall cling / climb', 'hold toward wall + Jump', 'same'],
     ['Drop through platform', '↓ + Jump', '↓ + A'],
     ['Pause · Debug · Mute', 'Esc · F1 · M', 'Start · Select'],
@@ -177,7 +182,7 @@ function drawPause(viewW: number) {
   ctx.fillStyle = '#e8b04a';
   ctx.textAlign = 'left';
   const x0 = viewW / 2 - 250;
-  const head = onTouch ? 76 : 90, gap = onTouch ? 11.5 : 17;
+  const head = onTouch ? 76 : 66, gap = onTouch ? 11.5 : 14;
   ctx.fillText('Action', x0, head); ctx.fillText(onTouch ? 'Touch' : 'Keyboard', x0 + 260, head); ctx.fillText(onTouch ? 'Tip' : 'Controller', x0 + 390, head);
   ctx.font = `italic 9px ${FONT}`;
   rows.forEach(([a, k, g], i) => {
@@ -189,11 +194,11 @@ function drawPause(viewW: number) {
     ctx.fillText(g, x0 + 390, y);
   });
   ctx.textAlign = 'center';
-  if (!onTouch) drawPromptLine(ctx, viewW / 2, 320, 'press {pause} to resume', 10, '#e9d9b4');
+  if (!onTouch) drawPromptLine(ctx, viewW / 2, 336, 'press {pause} to resume', 10, '#e9d9b4');
 }
 
 /** Test hook: advance n fixed steps and draw once (works in a background tab with no animation frames). */
-(window as unknown as { game: Record<string, unknown> }).game.tick = (n = 1) => { for (let i = 0; i < n; i++) step(); render(1, 1 / 60); };
+(window as unknown as { game: Record<string, unknown> }).game.tick = (n = 1, draw = true) => { for (let i = 0; i < n; i++) step(); if (draw) render(1, 1 / 60); };
 
 runLoop({
   timeScale: (realDt) => (mode === 'play' ? world.time.update(realDt) : 1),

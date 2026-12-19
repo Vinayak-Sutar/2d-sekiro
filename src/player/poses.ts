@@ -56,6 +56,18 @@ export const HURT = pose({
   armF: -0.9, elbF: 0.4, sword: -2.2, armB: -2.3, elbB: 0.3, eye: 3, rot: -0.2,
 });
 export const DEAD = pose({ ground: false, rot: -1.45, lift: -19, eye: 2, legF: 0.3, kneeF: 0.3, legB: 0.1, kneeB: 0.3, armF: 0.4, elbF: 0.2, armB: -0.3, sword: 1.2, tailUp: 0 });
+/** at ease: upright and still, hat tipped low, the blade hanging down and away behind */
+export const STAND = pose({
+  lean: 0.02, chest: 0.03, head: 0.1,
+  armF: -0.45, elbF: 0.3, sword: 2.62, armB: 0.1, elbB: 0.35,
+  legF: 0.26, kneeF: 0.16, legB: -0.3, kneeB: 0.12,
+});
+/** sneak: folded low under the hat, blade tucked flat behind */
+export const SNEAK = pose({
+  lean: 0.62, chest: 0.22, head: -0.55,
+  armF: -0.75, elbF: 0.5, sword: 2.95, armB: 0.7, elbB: 0.9,
+  legF: 0.95, kneeF: 1.6, legB: -0.1, kneeB: 1.35, eye: 1,
+});
 /** guard: blade angled across the body, free hand braced against its back */
 export const GUARD = pose({
   lean: -0.06, chest: 0.05, head: -0.1,
@@ -86,6 +98,30 @@ export function computePose(p: Player, raw: boolean, tOverride?: number): Pose {
     case 'hurt':
       return HURT;
     case 'deathblow':
+      if (p.silent === 'above') {
+        return track(tA, [
+          [0, { ground: false, lean: 0.2, head: 0.1, legF: 1.3, kneeF: 2.0, legB: 0.6, kneeB: 1.9, armF: -2.7, elbF: 0.3, sword: 1.5, armB: -2.5, elbB: 0.4, eye: 1 }],
+          [11, { ground: false, lean: 0.3, head: 0.15, legF: 1.1, kneeF: 1.8, legB: 0.5, kneeB: 1.8, armF: 2.5, elbF: 0.3, sword: 1.5, armB: 2.3, elbB: 0.4, eye: 1 }, easeInOut],
+          [14, { ground: false, lean: 0.75, head: 0.1, legF: 1.2, kneeF: 1.7, legB: -0.1, kneeB: 1.3, armF: 0.7, elbF: 0.1, sword: 1.5, armB: 0.8, elbB: 0.2, eye: 1 }, easeOutCubic],
+          [24, { ground: false, lean: 0.7, head: 0.05, legF: 1.15, kneeF: 1.8, legB: -0.1, kneeB: 1.3, armF: 0.7, elbF: 0.15, sword: 1.5, armB: 0.8, elbB: 0.2, eye: 1 }],
+          [30, { ...IDLE, eye: 1 }, easeInOut],
+        ]);
+      }
+      if (p.silent) {
+        // close in low, hand over the mouth, the blade straight through, a held beat, then drawn out and flicked clean
+        const ps = track(tA, [
+          [0, { ...SNEAK }],
+          [8, { lean: 0.3, chest: 0.1, head: -0.1, legF: 0.7, kneeF: 1.0, legB: -0.5, kneeB: 0.6, armB: 1.5, elbB: 0.5, armF: -1.15, elbF: 1.75, sword: 0.05, eye: 1 }, easeOutCubic],
+          [12, { lean: 0.12, chest: 0.0, head: 0.05, legF: 0.6, kneeF: 0.8, legB: -0.5, kneeB: 0.5, armB: 1.95, elbB: 0.75, armF: -1.35, elbF: 1.85, sword: 0.05, eye: 1 }, easeInOut],
+          [14, { lean: 0.34, chest: 0.1, head: -0.1, legF: 0.85, kneeF: 0.95, legB: -0.7, kneeB: 0.2, armB: 1.75, elbB: 0.95, armF: 1.0, elbF: 0.35, sword: -0.05, eye: 1 }, easeOutCubic],
+          [25, { lean: 0.3, chest: 0.12, head: 0.05, legF: 0.8, kneeF: 0.95, legB: -0.65, kneeB: 0.25, armB: 1.7, elbB: 1.0, armF: 0.95, elbF: 0.4, sword: -0.05, eye: 1 }],
+          [30, { lean: 0.05, armF: -0.6, elbF: 1.2, sword: 0.35, armB: 0.6, elbB: 0.9, legF: 0.5, kneeF: 0.6, legB: -0.45, kneeB: 0.3, eye: 1 }, easeOutCubic],
+          [35, { ...STAND, armF: 0.7, elbF: 0.2, sword: 1.2, eye: 1 }, easeOutCubic],
+          [44, { ...STAND, eye: 1 }, easeInOut],
+        ]);
+        ps.ground = p.onGround;
+        return ps;
+      }
       // the approach is the heavy slash's held coil; the cut lands on frame 13
       return { ...attackPose('slash3', tA), ground: p.onGround };
     case 'mikiri': {
@@ -101,6 +137,12 @@ export function computePose(p: Player, raw: boolean, tOverride?: number): Pose {
       ps.ground = p.onGround;
       return ps;
     }
+    case 'kick':
+      // one leg driven straight down, the other folded, arms flung up for balance
+      return track(tA, [
+        [0, { ground: false, lean: 0.1, head: 0.1, legF: 1.5, kneeF: 2.1, footF: 0, legB: 0.7, kneeB: 1.9, armF: -1.8, elbF: 0.4, sword: -2.8, armB: -2.2, elbB: 0.3, eye: 1 }],
+        [5, { ground: false, lean: -0.1, head: 0.35, legF: 0.35, kneeF: 0.05, footF: -0.1, legB: 1.2, kneeB: 2.1, armF: -2.1, elbF: 0.3, sword: -2.6, armB: -2.4, elbB: 0.3, eye: 1 }, easeOutCubic],
+      ]);
     case 'grapple': {
       // the free hand throws, then holds the rope; the body trails it like a pulled kite,
       // knees tucked and the blade held back along the forearm
@@ -158,6 +200,20 @@ function locomotion(p: Player, raw: boolean): Pose {
   if (p.landT > 0) return LAND;
 
   const speed = Math.abs(p.vx);
+  if (p.sneaking) {
+    // heel down softly, roll, pass the other knee through close to the ground
+    const phase = p.runPhase, m = clamp(speed / T.sneakSpeed, 0, 1);
+    const lf = legCycle(phase), lb = legCycle(phase + 0.5);
+    const k = (v: number, rest: number) => rest + (v - rest) * m;
+    const b = Math.sin(time * 2.2) * (1 - m);
+    return {
+      ...SNEAK,
+      lean: SNEAK.lean + b * 0.02 + 0.03 * m * Math.cos(phase * Math.PI * 4), chest: SNEAK.chest + b * 0.03,
+      legF: k(0.55 + lf.thigh * 0.75, SNEAK.legF), kneeF: k(0.95 + lf.knee * 0.55, SNEAK.kneeF), footF: lf.foot * 0.5 * m,
+      legB: k(0.55 + lb.thigh * 0.75, SNEAK.legB), kneeB: k(0.95 + lb.knee * 0.55, SNEAK.kneeB), footB: lb.foot * 0.5 * m,
+      armB: SNEAK.armB + lf.swing * 0.2 * m,
+    };
+  }
   if (speed > 25) {
     // Hand-keyed run cycle (one stride = both feet). Upright and light: heel-to-toe roll,
     // a firm push-off, the knee drives through instead of kicking up to the seat, and the
@@ -185,17 +241,18 @@ function locomotion(p: Player, raw: boolean): Pose {
   // idle: coiled breathing; the head and free arm drift, weight settles
   const b = Math.sin(time * Math.PI * 0.9);
   const b2 = Math.sin(time * Math.PI * 0.37 + 1.3);
+  const at = mixPose(STAND, IDLE, easeInOut(p.ready));
   return {
-    ...IDLE,
-    chest: IDLE.chest + b * 0.045,
-    head: IDLE.head + b * 0.03 + b2 * 0.06,
-    lean: IDLE.lean + b2 * 0.02,
-    armF: IDLE.armF + b * 0.04,
-    elbF: IDLE.elbF - b * 0.05,
-    sword: IDLE.sword + b * 0.05,
-    armB: IDLE.armB - b * 0.05 + b2 * 0.04,
-    kneeF: IDLE.kneeF + b * 0.04,
-    kneeB: IDLE.kneeB + b * 0.04,
+    ...at,
+    chest: at.chest + b * 0.045,
+    head: at.head + b * 0.03 + b2 * 0.06,
+    lean: at.lean + b2 * 0.02,
+    armF: at.armF + b * 0.04,
+    elbF: at.elbF - b * 0.05,
+    sword: at.sword + b * 0.05,
+    armB: at.armB - b * 0.05 + b2 * 0.04,
+    kneeF: at.kneeF + b * 0.04,
+    kneeB: at.kneeB + b * 0.04,
   };
 }
 

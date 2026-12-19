@@ -1,4 +1,4 @@
-import { Rect } from '../core/math';
+import { Rect, Vec } from '../core/math';
 import { TileMap, TILE, T_ONEWAY, T_SPIKE } from './tilemap';
 
 export interface Body { x: number; y: number; w: number; h: number; vx: number; vy: number }
@@ -98,4 +98,15 @@ export function touchingSpike(map: TileMap, r: Rect, full = false): boolean {
     }
   }
   return false;
+}
+
+/** Is the straight line between a and b free of solid tiles (ignoring the last few px at b)? */
+export function lineOfSight(map: TileMap, a: Vec, b: Vec): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  const n = Math.ceil(d / 8);
+  for (let i = 1; i < n - 1; i++) {
+    const k = i / n;
+    if (map.solidAt(a.x + dx * k, a.y + dy * k)) return false;
+  }
+  return true;
 }

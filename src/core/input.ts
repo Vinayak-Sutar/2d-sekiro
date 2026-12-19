@@ -19,16 +19,16 @@ const KEYMAP: Record<string, Action> = {
   KeyD: 'right', ArrowRight: 'right',
   KeyW: 'up', ArrowUp: 'up',
   KeyS: 'down', ArrowDown: 'down',
-  Space: 'jump', KeyK: 'jump', KeyZ: 'jump',
+  Space: 'jump', KeyK: 'jump',
   KeyJ: 'attack', KeyX: 'attack',
   KeyL: 'parry', KeyC: 'parry',
   ShiftLeft: 'dash', ShiftRight: 'dash', Semicolon: 'dash', KeyV: 'dash',
   // one key per skill (left hand stays on WASD, right hand on the mouse)
-  KeyQ: 'bolt', KeyE: 'ripple', KeyR: 'fang', KeyF: 'heal',
-  KeyG: 'hook', KeyO: 'hook',
+  KeyQ: 'bolt', KeyE: 'ripple', KeyR: 'fang',
+  KeyF: 'hook', KeyG: 'hook', KeyO: 'hook',
   // legacy: skill button + direction
   KeyI: 'skill', KeyB: 'skill',
-  KeyU: 'heal', KeyN: 'heal',
+  KeyZ: 'heal', KeyU: 'heal', KeyN: 'heal',
   Escape: 'pause', KeyP: 'pause',
   F1: 'debug', Backquote: 'debug',
 };

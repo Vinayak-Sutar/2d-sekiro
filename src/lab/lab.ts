@@ -8,7 +8,7 @@ import { Parallax } from '../render/parallax';
 import { Paper } from '../render/paper';
 import { senConfig } from '../character/sen';
 import { IDLE, Pose } from '../character/skeleton';
-import { APEX, CLING, DASH, FALL, GUARD, HURT, JUMP, LAND } from '../player/poses';
+import { APEX, CLING, DASH, FALL, GUARD, HURT, JUMP, LAND, SNEAK, STAND } from '../player/poses';
 import { attackPose } from '../player/combat';
 import { buildLabLevel } from './labLevel';
 import { spawnEntity } from '../level/spawner';
@@ -102,7 +102,7 @@ function check(label: string, get: () => boolean, set: (v: boolean) => void) {
 }
 
 const gallery: [string, Pose | (() => Pose) | null][] = [
-  ['Live', null], ['Idle', IDLE], ['Jump', JUMP], ['Apex', APEX], ['Fall', FALL], ['Land', LAND],
+  ['Live', null], ['At ease', STAND], ['Stance', IDLE], ['Sneak', SNEAK], ['Jump', JUMP], ['Apex', APEX], ['Fall', FALL], ['Land', LAND],
   ['Cling', CLING], ['Dash', DASH], ['Guard', GUARD], ['Slash', () => attackPose('slash1', 6)],
   ['Heavy', () => attackPose('slash3', 8)], ['Up-cut', () => attackPose('up', 6)], ['Hurt', HURT],
 ];
@@ -117,7 +117,7 @@ async function contactSheet(list?: [string, Pose][]) {
   const prevZoom = world.camera.extraZoom;
   world.camera.extraZoom = 2.2;
   const cols = Math.min(6, items.length), rows = Math.ceil(items.length / cols);
-  const cw = 220, ch = 230;
+  const cw = 300, ch = 310;
   const sheet = document.createElement('canvas');
   sheet.width = cw * cols; sheet.height = ch * rows;
   const sc = sheet.getContext('2d')!;
@@ -128,14 +128,17 @@ async function contactSheet(list?: [string, Pose][]) {
     for (let k = 0; k < 40; k++) step();
     render(1, 1 / 60);
     await new Promise((r) => setTimeout(r, 0));
-    const s = canvas.width / canvas.clientWidth;
-    sc.drawImage(canvas, canvas.width / 2 - (cw * s) / 2, canvas.height / 2 - ch * s * 0.42, cw * s, ch * s, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch);
+    // a fixed window of the world (90 px tall) around Sen, whatever the canvas shape
+    const c = world.camera, p = world.player, px = (canvas.height / VIEW_H) * c.zoom, s = px * (90 / ch);
+    const ox = canvas.width / 2 + (p.cx - c.x) * px, oy = canvas.height / 2 + (p.y + p.h - c.y) * px;
+    sc.drawImage(canvas, ox - (cw * s) / 2, oy - ch * s * 0.84, cw * s, ch * s, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch);
     sc.fillStyle = '#16120f'; sc.font = 'italic 14px Georgia'; sc.fillText(items[i][0], (i % cols) * cw + 8, Math.floor(i / cols) * ch + 18);
   }
   world.player.debugPose = null;
   world.camera.extraZoom = prevZoom;
   document.getElementById('sheet')?.remove();
   const img = new Image();
+  img.alt = 'pose contact sheet';
   img.src = sheet.toDataURL('image/jpeg', 0.9);
   img.id = 'sheet';
   Object.assign(img.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', objectFit: 'contain', zIndex: '99', background: '#0e0c0b', cursor: 'pointer' });
@@ -146,7 +149,7 @@ async function contactSheet(list?: [string, Pose][]) {
 
 panel.append(
   el('h1', { textContent: 'Sen — Character Lab' }),
-  el('p', { textContent: 'Sen, the Ember Shinobi: ink silhouette, spline cloth. Play, or run the demo reel.' }),
+  el('p', { textContent: 'Sen: a lone shinobi under a straw hat. Play, or run the demo reel.' }),
   el('h2', { textContent: 'Demo reel' }),
   group([['Play demo reel', () => { lab.reel ? stopReel() : startReel(); }, () => lab.reel]]),
   el('h2', { textContent: 'Dojo: spawn a foe' }),
@@ -288,7 +291,7 @@ function render(alpha: number, realDt: number) {
 }
 
 /** Test hook: advance the sim n frames and draw once (works in a background tab with no animation frames). */
-(window as unknown as { lab: Record<string, unknown> }).lab.tick = (n = 1) => { for (let i = 0; i < n; i++) step(); render(1, 1 / 60); };
+(window as unknown as { lab: Record<string, unknown> }).lab.tick = (n = 1, draw = true) => { for (let i = 0; i < n; i++) step(); if (draw) render(1, 1 / 60); };
 
 runLoop({
   timeScale: (realDt) => (lab.paused ? (lab.stepOnce ? 1 : 0) : world.time.update(realDt) * lab.speed),

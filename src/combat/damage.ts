@@ -22,6 +22,8 @@ export function enemyHitsPlayer(w: World, hb: Hitbox): DefenseResult {
     if (p.state !== 'mikiri') p.startMikiri(w, owner && typeof owner.addPosture === 'function' ? owner : null, dir);
     return 'perfect';
   }
+  // a sweep takes the feet: in the air (or only just landed) it passes under Sen
+  if (hb.perilous === 'sweep' && (p.state === 'kick' || p.airGrace > 0)) return 'ignored';
   const win = p.parryWindow();
   if (win) {
     // a thrust can still be deflected with perfect timing; sweeps and grabs never
@@ -111,13 +113,6 @@ export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
     w.time.stop(2);
     w.particles.sparks(c.x, c.y - 4, 8, GOLD, -Math.PI / 2, 1.8, 260);
     w.fx.push(new HitSpark(c.x, c.y - 4, 12, 0.1, GOLD));
-  }
-  // jump kick: striking a sweeping enemy from above is a big posture blow
-  if (!p.onGround && e.perilous === 'sweep' && e.perilousT < 70 && !e.kickTaken && (res === 'hit' || res === 'pogo' || res === 'blocked')) {
-    e.kickTaken = true;
-    e.addPosture(w, e.postureMax * T.jumpKickPosture * e.answerPostureMult);
-    w.fx.push(new TextPop(e.cx, e.y - 10, 'Jump Kick', GOLD, 9, 0.7));
-    sfx.play('mikiri', 0.7);
   }
   if (e.pogoTarget && res === 'pogo') p.pogo(w, e.y - T.lanternApex);
   else if (hb.kind === 'pogo' && res !== 'immune') p.pogo(w);

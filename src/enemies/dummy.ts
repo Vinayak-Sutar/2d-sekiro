@@ -1,4 +1,5 @@
 import { sfx } from '../core/audio';
+import { T } from '../tuning';
 import { Hitbox } from '../combat/hitbox';
 import { blob, limb, poly, stroke } from '../render/inkBrush';
 import { Col, Enemy, HitResult } from './enemy';
@@ -11,7 +12,7 @@ import type { World } from '../world';
 export class Dummy extends Enemy {
   wobble = 0;
   wobbleV = 0;
-  /** Every third attack is a slow 危 thrust: a safe place to learn the Mikiri. */
+  /** Cut, thrust, cut, sweep: a safe place to learn the deflect, the Mikiri and the Jump Kick. */
   swings = 0;
   constructor(x: number, y: number) {
     super(x, y, 18, 40, 9999);
@@ -63,7 +64,8 @@ export class Dummy extends Enemy {
         this.facePlayer(w);
         if (near && this.t > 60) {
           this.newAttack();
-          this.setState(++this.swings % 3 === 0 ? 'pokeW' : 'windup');
+          const n = ++this.swings % 4;
+          this.setState(n === 2 ? 'pokeW' : n === 0 ? 'lowW' : 'windup');
         }
         break;
       case 'windup':
@@ -77,13 +79,22 @@ export class Dummy extends Enemy {
         break;
       case 'pokeW':
         // long, readable windup: the arm draws back while the 危 hangs overhead
-        if (this.t === 0) { this.announcePerilous('thrust'); this.facePlayer(w); }
-        if (this.t >= 40) this.setState('poke');
+        if (this.t === 0) { this.announcePerilous('thrust', T.perilWindup + 6); this.facePlayer(w); }
+        if (this.t >= T.perilWindup + 6) this.setState('poke');
         break;
       case 'poke':
         if (this.t === 0) sfx.play('swish', 0.7);
         if (this.t < 8) this.emit(w, 0, -34, 60, 14, { damage: 6, unblockable: true, perilous: 'thrust', kind: 'thrust', kbx: this.facing * 150 });
         if (this.t >= 12) this.setState('idle');
+        break;
+      case 'lowW':
+        if (this.t === 0) { this.announcePerilous('sweep', T.perilWindup + 6); this.facePlayer(w); }
+        if (this.t >= T.perilWindup + 6) this.setState('low');
+        break;
+      case 'low':
+        if (this.t === 0) sfx.play('swishHeavy', 0.6);
+        if (this.t < 7) this.emit(w, -10, -12, 74, 12, { damage: 6, unblockable: true, parryable: false, perilous: 'sweep', kind: 'slash', kbx: this.facing * 150 });
+        if (this.t >= 14) this.setState('idle');
         break;
       case 'stagger':
       case 'flinch':
@@ -112,7 +123,9 @@ export class Dummy extends Enemy {
     else if (this.state === 'strike') a = -2 + (this.t / 5) * 3.4;
     else if (this.state === 'pokeW') { a = Math.PI - 0.15; reach = 16; shx = -2; }      // drawn back, level
     else if (this.state === 'poke') { a = 0; reach = 30 + Math.min(1, this.t / 2) * 6; shx = 4; } // straight jab
-    const sh = { x: shx, y: -28 };
+    else if (this.state === 'lowW') { a = 2.2; reach = 24; shx = 0; }
+    else if (this.state === 'low') { a = 0.95 - Math.min(1, this.t / 4) * 0.3; reach = 34; shx = 2; }
+    const sh = { x: shx, y: this.state === 'low' || this.state === 'lowW' ? -22 : -28 };
     const tip = { x: sh.x + Math.cos(a) * reach, y: sh.y + Math.sin(a) * reach };
     limb(ctx, sh, tip, 3, 2.2, c('#3b2c22'), 230);
     if (this.state === 'windup') this.drawCue(ctx, tip.x, tip.y);
