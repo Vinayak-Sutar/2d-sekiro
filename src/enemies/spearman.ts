@@ -29,7 +29,7 @@ export class Spearman extends Enemy {
     this.guardSkill = 0.15;
     this.deflectSkill = 0.15;
     this.guardStates = ['idle', 'space', 'guard'];
-    this.qiDrop = 1;
+    this.chakraDrop = 20;
     this.stalkable = true;
   }
 
@@ -66,7 +66,6 @@ export class Spearman extends Enemy {
         if (this.t > 6 && this.grounded) { this.cd = 12; this.setState('space'); }
         break;
       case 'pokeW':
-        if (this.t === 0) this.telegraph('pokeW', 27);
         this.vx = this.t > 20 ? this.facing * 90 : 0;
         if (this.t >= 26) this.setState('poke');
         break;
@@ -78,7 +77,6 @@ export class Spearman extends Enemy {
         }
         break;
       case 'poke2W':
-        if (this.t === 0) this.telegraph('poke2W', 13);
         this.vx = 0;
         if (this.t >= 12) this.setState('poke');
         break;
@@ -139,6 +137,7 @@ export class Spearman extends Enemy {
     else if (s === 'guard') { ang = -1.25; reach = -4; lean = -0.1; }
     else if (s === 'recover' || s === 'flinch') { ang = 0.5; lean = 0.25; crouch = 4; }
     else if (s === 'stagger' || s === 'broken') { ang = 0.9; lean = 0.55; crouch = s === 'broken' ? 11 : 7; }
+    if (this.pin >= 0) { const k = this.pin; ang = 0.2 * k; reach = 22 - 10 * k; lean = 0.5 + 0.24 * k; crouch = 6 + 5 * k; } // shaft stamped flat
 
     ctx.save();
     ctx.translate(fx, fy);
@@ -172,7 +171,6 @@ export class Spearman extends Enemy {
       { x: head.x + n.x * 2.4, y: head.y + n.y * 2.4 },
     ], c('#d9d2c0'), 414, 0.15);
     blob(ctx, head.x, head.y, 1.8, 1.8, 0, c('#b3281d'), 415, 0.2, 8); // red tassel
-    if (s === 'pokeW' || s === 'poke2W') this.drawCue(ctx, head.x + d.x * 10, head.y + d.y * 10);
     ctx.restore();
     ctx.restore();
   }

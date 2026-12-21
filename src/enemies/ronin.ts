@@ -34,8 +34,6 @@ export class Ronin extends Enemy {
   protected bladeCol = '#e9e3d3';
   /** extra pose rules for subclass states; return true when handled */
   protected poseFor(_s: string, _t: number, _set: (blade: number, lean: number, hx: number, hy: number, crouch: number) => void): boolean { return false; }
-  /** states that show the parry glint at the blade tip */
-  protected cueStates = ['c1w', 'c2w', 'c3w', 'cqw'];
   /** drawn on top of the body, in the same local space (head at about y -24 above the hip) */
   protected drawExtras(_ctx: CanvasRenderingContext2D, _c: Col, _w: World) {}
 
@@ -52,7 +50,7 @@ export class Ronin extends Enemy {
     this.deflectSkill = 0.45;
     this.guardStates = ['stance', 'guard', 'idle'];
     this.guardLen = 20;
-    this.qiDrop = 1.5;
+    this.chakraDrop = 30;
     this.stalkable = true;
   }
 
@@ -115,7 +113,6 @@ export class Ronin extends Enemy {
         break;
       }
       case 'c1w':
-        if (this.t === 0) this.telegraph('c1w', 25);
         this.windStep(w, 24);
         if (this.t >= 24) this.setState('c1');
         break;
@@ -124,7 +121,6 @@ export class Ronin extends Enemy {
         if (this.t >= 6) { this.newAttack(); this.setState('c2w'); }
         break;
       case 'c2w':
-        if (this.t === 0) this.telegraph('c2w', 15);
         this.windStep(w, 14);
         if (this.t >= 14) this.setState('c2');
         break;
@@ -137,9 +133,8 @@ export class Ronin extends Enemy {
         }
         break;
       case 'c3w': {
-        // the delayed cut: a long held coil, then the same beat (the glint still comes 20 frames out)
+        // the delayed cut: a long held coil, then the same beat
         const hit = this.delayed ? 44 : 22;
-        if (this.t === 0) this.telegraph('c3w', hit + 1);
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('c3');
         break;
@@ -150,7 +145,6 @@ export class Ronin extends Enemy {
         break;
       case 'cqw':
         // the counter after a deflect or a guard: fast, but still one clear beat
-        if (this.t === 0) this.telegraph('cqw', 15);
         this.facePlayer(w);
         this.windStep(w, 14);
         if (this.t >= 14) this.setState('cq');
@@ -232,6 +226,7 @@ export class Ronin extends Enemy {
     else if (s === 'recover') { blade = 1.25; lean = 0.3; hand = { x: 10, y: 6 }; crouch = 4; }
     else if (s === 'stagger' || s === 'broken') { blade = 1.6; lean = 0.6; hand = { x: 6, y: 10 }; crouch = s === 'broken' ? 12 : 8; }
     this.poseFor(s, t, (b, l, hx, hy, cr) => { blade = b; lean = l; hand = { x: hx, y: hy }; crouch = cr; });
+    if (this.pin >= 0) { const k = this.pin; blade = 0.34 * k; lean = 0.5 + 0.28 * k; hand = { x: 16 - 3 * k, y: -6 * k }; crouch = 5 + 5 * k; } // the point is under Sen's foot
 
     ctx.save();
     ctx.translate(fx, fy);
@@ -268,7 +263,6 @@ export class Ronin extends Enemy {
     stroke(ctx, [h, mid, tip], 2.6, 0.6, c('#16120f'), 314, 0.15, 0);
     stroke(ctx, [h, mid, tip], 1.6, 0.3, c(this.bladeCol), 315, 0.1, 0);
     blob(ctx, h.x, h.y, 2, 2, 0, c('#c9a14a'), 316, 0.1, 8);
-    if (this.cueStates.includes(s)) this.drawCue(ctx, tip.x, tip.y);
     this.drawExtras(ctx, c, w);
     ctx.restore();
     ctx.restore();

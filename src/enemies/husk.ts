@@ -9,7 +9,7 @@ import type { World } from '../world';
 
 /**
  * Husk Soldier — a hollow straw-hatted footsoldier.
- * Glint = parryable slash. Red glow = unblockable lunge (dodge it).
+ * A parryable slash, and a marked lunge that is not.
  */
 export class Husk extends Enemy {
   /** Windup length: the blow lands on the frame after. */
@@ -49,7 +49,6 @@ export class Husk extends Enemy {
         break;
       case 'windup':
         // 0-12 raise · hold (cue at HIT-20) · last 8 frames: a committed step into the swing
-        if (this.t === 0) this.telegraph('windup', this.windLen + 1);
         this.vx = this.t >= this.windLen - 8 ? this.facing * Math.min(260, Math.max(0, adx - 34) * 7) : 0;
         if (this.t < 10) this.facePlayer(w);
         if (this.t >= this.windLen) this.setState('slash');
@@ -111,6 +110,7 @@ export class Husk extends Enemy {
     else if (s === 'flinch') { lean = -0.3; blade = 1.0; }
     else if (s === 'guard') { lean = -0.1; blade = -1.45; arm = { x: 6, y: -4 }; crouch = 2; }
     else if (s === 'broken') { lean = 0.75; blade = 1.7; arm = { x: 4, y: 10 }; crouch = 8; }
+    if (this.pin >= 0) { const k = this.pin; lean = 0.6 + 0.2 * k; blade = 0.5 * k; arm = { x: 12, y: 2 * k }; crouch = 3 + 4 * k; }
 
     if (s === 'redWindup') this.drawRedAura(ctx, fx, fy, Math.min(1, t / 10), w);
 
@@ -147,7 +147,6 @@ export class Husk extends Enemy {
     stroke(ctx, [hand, { x: (hand.x + tip.x) / 2, y: (hand.y + tip.y) / 2 }, tip], 3, 0.8, c('#16120f'), 112, 0.2, 0);
     stroke(ctx, [hand, { x: (hand.x + tip.x) / 2, y: (hand.y + tip.y) / 2 }, tip], 2, 0.4, c('#cfc5ad'), 113, 0.15, 0);
     stroke(ctx, [{ x: hand.x + dir.x * 8, y: hand.y + dir.y * 8 }, { x: hand.x + dir.x * 14, y: hand.y + dir.y * 14 }], 1.2, 1, c('#8a4a32'), 114, 0.2, 0);
-    if (s === 'windup') this.drawCue(ctx, tip.x, tip.y);
     ctx.restore();
     ctx.restore();
   }

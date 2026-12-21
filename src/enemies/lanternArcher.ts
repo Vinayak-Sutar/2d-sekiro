@@ -18,7 +18,7 @@ export class LanternArcher extends Enemy {
     this.bleeds = false;
     this.poiseMax = 20;
     this.anchorY = y;
-    this.qiDrop = 0.6;
+    this.chakraDrop = 12;
   }
 
   think(w: World) {

@@ -40,7 +40,7 @@ class RippleWave implements Actor {
     if (Math.random() < 0.5) w.particles.stones(this.x, this.gy - 2, 1);
     w.addHitbox(hitbox({
       x: this.x - 14, y: this.gy - 34 * this.scale, w: 28, h: 34 * this.scale, team: 'player', owner: w.player,
-      hitSet: this.hitSet, damage: this.damage, kbx: this.dir * 120, kby: -260, hitstop: 4, shake: 0.18, kind: 'ripple', srcX: this.x - this.dir * 30, qi: 0.1,
+      hitSet: this.hitSet, damage: this.damage, kbx: this.dir * 120, kby: -260, hitstop: 4, shake: 0.18, kind: 'ripple', srcX: this.x - this.dir * 30, chakra: 2,
     }));
     return true;
   }
@@ -76,20 +76,21 @@ function impact(p: Player, w: World) {
   }
   // the plunge itself
   const set = new Set<unknown>();
-  w.addHitbox(hitbox({ x: gx - 36, y: gy - 36, w: 72, h: 38, team: 'player', owner: p, hitSet: set, damage: 18, kbx: p.facing * 160, kby: -300, hitstop: 6, shake: 0.2, kind: 'ripple', srcX: p.cx, qi: 0.1 }));
+  w.addHitbox(hitbox({ x: gx - 36, y: gy - 36, w: 72, h: 38, team: 'player', owner: p, hitSet: set, damage: 18, kbx: p.facing * 160, kby: -300, hitstop: 6, shake: 0.2, kind: 'ripple', srcX: p.cx, chakra: 0.1 }));
   p.squash(1.3, 0.75);
 }
 
-const RAISED: Partial<Pose> = { ground: false, lean: -0.15, armF: -2.9, elbF: 0.1, armB: -2.7, elbB: 0.1, sword: -1.6, legF: 0.4, kneeF: 0.9, legB: 0.1, kneeB: 0.8, eye: 1, tailUp: 1 };
-const SLAM: Partial<Pose> = { ground: true, lean: 0.78, head: -0.3, armF: 0.25, elbF: 0.0, armB: 0.45, elbB: 0.15, sword: 1.57, legF: 1.0, kneeF: 1.9, legB: -0.6, kneeB: 1.7, eye: 1, tailUp: 1 };
-const REST: Partial<Pose> = { lean: 0.2, armF: 0.7, elbF: 0.9, sword: 0.6, eye: 1 };
+const RAISED: Partial<Pose> = { ground: false, lean: -0.12, chest: -0.12, armF: 2.75, elbF: 0.7, sword: -1.5, edge: 1, two: 1, legF: 0.5, kneeF: 1.0, legB: -0.3, kneeB: 0.9, eye: 1 };
+const SLAM: Partial<Pose> = { ground: true, lean: 0.78, head: -0.3, armF: 0.25, elbF: 0.0, two: 1, sword: 1.57, legF: 1.0, kneeF: 1.9, legB: -0.5, kneeB: 1.1, eye: 1, tailUp: 1 };
+const REST: Partial<Pose> = { lean: 0.2, armF: 0.2, elbF: 0.7, sword: 0.4, two: 1, eye: 1 };
 
 const def: SkillDef = {
   id: 'earthRipple',
   name: 'Earth Ripple',
   hud: 'Ripple',
   input: 'down',
-  cost: 2,
+  about: 'The sword is driven into the ground and stone waves run out both ways.',
+  cost: 40,
   allowAir: true,
   usesSword: true,
   cancelFrom: 24,
@@ -134,14 +135,14 @@ const def: SkillDef = {
     const d = p.skillData;
     if (!d.air) {
       return track(t, [
-        [0, { lean: 0.3, armF: 0.6, elbF: 1.2, sword: 0.4, legF: 0.5, kneeF: 1.2, legB: -0.4, kneeB: 1.1, eye: 1 }],
+        [0, { lean: 0.3, armF: 0.9, elbF: 1.1, sword: -0.9, two: 1, legF: 0.5, kneeF: 1.2, legB: -0.4, kneeB: 1.1, eye: 1 }],
         [6, { ...RAISED, ground: true }, easeOutCubic],
         [9, SLAM, easeOutCubic],
         [22, SLAM],
         [32, REST, easeInOut],
       ]);
     }
-    if (d.phase === 0) return track(t, [[0, { ground: false, lean: 0.2, armF: 0.6, sword: 0.4 }], [6, RAISED, easeOutCubic]]);
+    if (d.phase === 0) return track(t, [[0, { ground: false, lean: 0.2, armF: 0.9, elbF: 1.1, sword: -0.9, two: 1 }], [6, RAISED, easeOutCubic]]);
     if (d.phase === 1) return track(t - 7, [[0, RAISED], [3, { ground: false, lean: 0.4, armF: 0.1, elbF: 0, armB: 0.3, sword: 1.57, legF: 1.2, kneeF: 2.0, legB: 0.8, kneeB: 2.0, eye: 1 }, easeOutCubic]]);
     return track(t - d.impactT, [[0, SLAM], [12, SLAM], [22, REST, easeInOut]]);
   },

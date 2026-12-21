@@ -26,7 +26,7 @@ export class Shadow extends Enemy {
     this.postureRegen = 20;
     this.deflectStagger = 30;
     this.guardSkill = 0;
-    this.qiDrop = 1;
+    this.chakraDrop = 20;
     this.stalkable = true;
   }
 
@@ -104,7 +104,6 @@ export class Shadow extends Enemy {
         break;
       case 'stabW':
         this.vx = 0;
-        if (this.t === 0) this.telegraph('stabW', 23);
         if (this.t >= 22) this.setState('stab');
         break;
       case 'stab':
@@ -180,7 +179,6 @@ export class Shadow extends Enemy {
     const d = vrot({ x: 1, y: 0 }, blade - lean);
     const tip = { x: h2.x + d.x * 15, y: h2.y + d.y * 15 };
     stroke(ctx, [h2, tip], 1.8, 0.4, c('#e9e3d3'), 510, 0.1, 0);
-    if (s === 'stabW') this.drawCue(ctx, tip.x, tip.y);
     ctx.restore();
     ctx.restore();
   }

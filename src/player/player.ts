@@ -1,29 +1,44 @@
 import { T } from '../tuning';
 import { input } from '../core/input';
 import { sfx } from '../core/audio';
-import { Rect, Vec, approach, clamp, lerp } from '../core/math';
+import { Rect, Vec, approach, clamp, easeInOut, lerp } from '../core/math';
 import { Body, moveX, moveY, onGround, onOneWay, rectSolid, touchingSpike, wallSide, MOVE_CEIL, MOVE_LAND } from '../physics/collide';
 import { hitbox } from '../combat/hitbox';
-import { Afterimage, Ring, TextPop } from '../render/fx';
+import { Afterimage, BurstLines, CustomFx, HitSpark, Ring, TextPop } from '../render/fx';
 import { stroke } from '../render/inkBrush';
 import { CREAM, GOLD, INK, VERMILION } from '../render/particles';
 import { skillFor } from '../skills/registry';
 import type { SkillDef } from '../skills/skill';
 import type { World } from '../world';
 import type { Enemy } from '../enemies/enemy';
-import { ATTACKS, AttackDef, attackPose } from './combat';
-import { Sen, SenFrame } from '../character/sen';
-import { IDLE, Joints, NUM_KEYS, Pose, lerpAngle, solve } from './monkeyRig';
-import { computePose } from './poses';
+import { ATTACKS, AttackDef, DRIVE, attackPose } from './combat';
+import { STOW, Stow, quickGrip, stowLength, stowPose } from './sheath';
+import { BodyFrame, CHAKRA, Look, Warrior } from '../character/warrior';
+import { IDLE, Joints, NUM_KEYS, Pose, bake, lerpAngle, lerpJoints, solve } from './monkeyRig';
+import { Footwork, Gait, READY_LIFT } from '../character/gait';
+import { DEFLECT_FRAMES, computePose } from './poses';
+import { SLOTS, inSlot } from '../skills/slots';
+import { TOOLS, flask, toolAt } from '../tools/pouch';
+import { REST } from '../tools/rest';
 import { Anchor, drawRope, findHookTarget } from './grapple';
 
 export const DT = 1 / 60;
 const anySkillBuffered = (f: number) =>
-  input.buffered('skill', f) || input.buffered('ripple', f) || input.buffered('bolt', f) || input.buffered('fang', f);
+  input.buffered('skill', f) || input.buffered('ripple', f) || input.buffered('fang', f) || SLOTS.some((s) => input.buffered(s, f)) || TOOLS.some((s) => input.buffered(s, f));
 
 export type PState = 'normal' | 'dash' | 'attack' | 'parry' | 'skill' | 'hurt' | 'dead' | 'deathblow' | 'mikiri' | 'kick' | 'grapple';
 
 const DEG = Math.PI / 180;
+
+/**
+ * How quickly and how loosely each pose source takes over: [stiffness (rad/frame), damping ratio].
+ * Stepped once a frame, a spring explodes when w*w + 4*z*w reaches 4, so keep w under about 0.75.
+ */
+const SPRING: Record<string, [number, number]> = {
+  idle: [0.24, 0.72], move: [0.3, 0.8], sneak: [0.3, 0.9], brace: [0.42, 0.85],
+  air: [0.3, 0.85], land: [0.55, 0.9], cling: [0.45, 0.85], dash: [0.62, 1], grapple: [0.5, 0.9],
+  flourish: [0.68, 1], parry: [0.68, 1], recoil: [0.62, 0.95], crouch: [0.2, 0.85], mikiri: [0.68, 1], kick: [0.68, 1], dbg: [0.4, 1],
+};
 
 export class Player implements Body {
   x: number; y: number;
@@ -50,13 +65,21 @@ export class Player implements Body {
   dashCD = 0;
   dashDir = 1;
   iframes = 0;
+  /** Frames of flicker left: only after being hurt, never after a move that merely can't be hit. */
+  private blink = 0;
 
   // resources
   hp = T.maxHp;
   hpGhost = T.maxHp;
-  qi = 0;
-  qiFlash = 0;
-  qiFail = 0;
+  chakra = 0;
+  /** trails behind when chakra is spent, so the cost can be seen on the bar */
+  chakraGhost = 0;
+  chakraFlash = 0;
+  chakraFail = 0;
+  /** how many of each tool he has used since he last rested, by the tool's id */
+  used: Record<string, number> = {};
+  /** the tool he reached for and had none left of, and for how long that still shows */
+  lack = { id: '', t: 0 };
 
   // combat
   combo = 0;
@@ -65,8 +88,16 @@ export class Player implements Body {
   atkSet = new Set<unknown>();
   pogoDone = false;
   blockStun = 0;
-  counterWindow = 0;
+  /** Frames left of the deflect movement, and how many deflects so far (they alternate in shape). */
   flourish = 0;
+  deflectN = 0;
+  /** Presses of the parry button (each one restarts the guard movement). */
+  private parryN = 0;
+  /** The current 'hurt' is only his blade being turned aside. */
+  recoiling = false;
+  /** This press of attack may still become a thrust, and for how long it has been held in the coil. */
+  private canThrust = false;
+  private coil = 0;
   skill: SkillDef | null = null;
   skillData: Record<string, number> = {};
   risingUsed = false;
@@ -98,21 +129,53 @@ export class Player implements Body {
   private counterFoe: Enemy | null = null;
   /** Frames for which a sweep still passes underneath (in the air, or only just landed). */
   airGrace = 0;
-  /** Down held on the ground: slow, low and silent. */
+  /** In stealth (see `updateStealth`). */
   sneaking = false;
+  /** 0..1: how black he is drawn. The look only; `hidden` is the rule. */
+  shade = 0;
+  /** Frames in stealth, frames of it spent standing still, and frames down has been held outside it. */
+  private stealthT = 0;
+  private stillT = 0;
+  private downT = 0;
+  /** 0..1 how far he has melted into the shadow. */
+  hide = 0;
+  /** +1 = somersaults forward (off a wall, a double jump), -1 = backward (off a foe's head). */
+  flipDir = 1;
+  /** length of the somersault in progress */
+  flipLen = 24;
+  // ── how he looks in the air (animation only; see updateAir)
+  /** place in the arc: 0 = rising fast, 0.5 = the top, 1 = falling fast */
+  airK = 0.5;
+  /** 0 = straight up and down, 1 = leaping along at a run */
+  airRun = 0;
+  /** 0..1: the ground is about to arrive */
+  airNear = 0;
+  /** -1..1: being steered back / forward */
+  airPull = 0;
+  /** frames since the feet left the ground by a jump (large = no push to show) */
+  airT = 99;
+  /** counts leaps, so each one blends in from the pose before it */
+  private airN = 0;
+  private airVx = 0;
+  private leapt = false;
+  /** jumps left before the ground, a wall or a ring gives them back */
+  airJumps = T.airJumps;
   /** 0 = at ease (blade low, upright) .. 1 = in a fight (coiled stance). */
   ready = 0;
-  runPhase = 0;
+  /** Character Lab: hold the fighting stance without a foe. */
+  keepReady = false;
   /** Blade edge side for drawing (see drawSword). */
-  edgeSide = 1;
-  private prevSword = IDLE.sword;
-  private stepPhase = 0;
   animClock = 0;
   hurtFlash = 0;
   pose: Pose = IDLE;
   joints: Joints = solve(IDLE);
+  private prevJoints: Joints = this.joints;
+  /** feet, stride, stance: everything Sen does with his feet on the ground */
+  gait = new Gait();
   /** silhouette renderer + cloth/tail secondary motion */
-  sen: Sen;
+  body: Warrior;
+  /** who is being played; new players are made in this look */
+  static look: Look = 'veer';
   /** Character Lab: hold a gallery pose instead of the state machine's pose */
   debugPose: Pose | null = null;
   trail: { tip: Vec; base: Vec; life: number }[] = [];
@@ -135,7 +198,13 @@ export class Player implements Body {
     this.y = feetY - this.h;
     this.px = this.x; this.py = this.y;
     this.lastSafe = { x: this.x, y: this.y };
-    this.sen = new Sen(feetX, feetY);
+    this.body = new Warrior(feetX, feetY, Player.look);
+  }
+
+  /** Change who is being played, in place. */
+  setLook(l: Look) {
+    Player.look = l;
+    this.body.setLook(l, this.cx, this.y + this.h);
   }
 
   get cx() { return this.x + this.w / 2; }
@@ -145,11 +214,15 @@ export class Player implements Body {
 
   setState(s: PState) { this.state = s; this.t = 0; }
 
-  gainQi(amount: number) {
-    const before = Math.floor(this.qi);
-    this.qi = clamp(this.qi + amount, 0, T.maxQi);
-    if (Math.floor(this.qi) > before) { this.qiFlash = 20; sfx.play('qi'); }
+  gainChakra(amount: number) {
+    const step = 20, before = Math.floor(this.chakra / step); // a chime each time another small skill is affordable
+    this.chakra = clamp(this.chakra + amount, 0, T.maxChakra);
+    if (Math.floor(this.chakra / step) > before) { this.chakraFlash = 20; sfx.play('chakra'); }
   }
+
+  /** Uses left of a tool. */
+  left(def: SkillDef): number { return Math.max(0, (def.stock ?? 0) - (this.used[def.id] ?? 0)); }
+  spend(w: World, def: SkillDef) { if (!w.dev.stock) this.used[def.id] = (this.used[def.id] ?? 0) + 1; }
 
   /** Teleport (respawn / checkpoint). */
   place(feetX: number, feetY: number) {
@@ -157,7 +230,7 @@ export class Player implements Body {
     this.y = feetY - this.h;
     this.px = this.x; this.py = this.y;
     this.vx = this.vy = 0;
-    this.sen.reset(feetX, feetY);
+    this.body.reset(feetX, feetY);
     this.trail = [];
   }
 
@@ -166,15 +239,16 @@ export class Player implements Body {
     this.px = this.x; this.py = this.y;
     this.animClock++;
     if (this.iframes > 0) this.iframes--;
+    if (this.blink > 0) this.blink--;
     if (this.dashCD > 0) this.dashCD--;
     if (this.wallLock > 0) this.wallLock--;
     if (this.flipT > 0) this.flipT--;
-    if (this.counterWindow > 0) this.counterWindow--;
     if (this.comboT > 0) this.comboT--;
     if (this.flourish > 0) this.flourish--;
     if (this.landT > 0) this.landT--;
     if (this.landLag > 0) this.landLag--;
     this.sinceWhiff++;
+    if (this.lack.t > 0) this.lack.t--;
     this.postureT++;
     if (this.postureT > T.senPostureDelay && this.posture > 0 && this.state !== 'dead') {
       const guarding = this.state === 'parry' ? T.senPostureGuardMult : 1;
@@ -182,8 +256,9 @@ export class Player implements Body {
     }
     if (this.dropT > 0) this.dropT--;
     if (this.hurtFlash > 0) this.hurtFlash--;
-    if (this.qiFlash > 0) this.qiFlash--;
-    if (this.qiFail > 0) this.qiFail--;
+    this.chakraGhost = this.chakraGhost > this.chakra ? approach(this.chakraGhost, this.chakra, 1.2) : this.chakra;
+    if (this.chakraFlash > 0) this.chakraFlash--;
+    if (this.chakraFail > 0) this.chakraFail--;
     this.hpGhost = this.hpGhost > this.hp ? approach(this.hpGhost, this.hp, 0.6) : this.hp;
 
     if (this.hazardT > 0) {
@@ -203,7 +278,7 @@ export class Player implements Body {
     this.hookTarget = (this.state === 'normal' || this.state === 'dash' || this.state === 'attack') && !this.clinging
       ? findHookTarget(w, this) : null;
 
-    this.sneaking = this.state === 'normal' && this.onGround && input.held('down');
+    this.updateStealth();
     this.answerPeril(w);
     switch (this.state) {
       case 'grapple': this.stGrapple(w); break;
@@ -230,33 +305,56 @@ export class Player implements Body {
     this.finishFrame(w);
   }
 
+  /** In stealth he is silent, and hard to see for anyone he is not close to. */
+  get hidden() { return this.sneaking; }
+
+  /**
+   * Stealth is a mode. Pressing down enters it, and he stays in it, button or no button, moving slowly and low.
+   * Jumping, dashing or pressing up leaves it, and so does anything that gives him away: an open attack, a guard,
+   * a skill, being hit. A silent kill does not.
+   */
+  private updateStealth() {
+    const calm = this.state === 'normal' && !this.clinging, quiet = (this.state === 'deathblow' && this.silent !== null) || (this.state === 'skill' && !!this.skill?.quiet);
+    if (this.sneaking) {
+      const airborne = !this.onGround && (this.vy < 0 || this.coyote <= 0);
+      if (!quiet && (!calm || airborne || input.held('up'))) this.sneaking = false;
+      this.downT = 0;
+    } else {
+      // a fresh press, or down still held a moment after landing or after a blow
+      const ready = calm && this.onGround && this.hazardT <= 0 && !input.held('up');
+      this.downT = ready && input.held('down') ? this.downT + 1 : 0;
+      if (ready && (input.buffered('down', 8) || this.downT > 14)) {
+        input.consume('down');
+        this.sneaking = true;
+        this.flourish = 0;
+      }
+    }
+    this.stealthT = this.sneaking ? this.stealthT + 1 : 0;
+    this.stillT = this.sneaking && input.moveX() === 0 && Math.abs(this.vx) < 20 ? this.stillT + 1 : 0;
+    // the dark comes a few frames late, so down + attack (the ground sweep) does not flicker
+    const dark = this.stealthT > 5;
+    this.hide = approach(this.hide, dark ? 1 : 0, dark ? 0.08 : 0.16);
+    this.shade = approach(this.shade, dark ? 1 : 0, dark ? 0.1 : 0.16);
+    if (this.stealthT === 6) sfx.play('cloth', 0.6);
+  }
+
   /** Ease between the calm stance and the fighting stance, by whether anyone is after Sen. */
   private updateReady(w: World) {
     const busy = this.state !== 'normal' && this.state !== 'dash' && this.state !== 'grapple';
-    const threat = busy || this.counterWindow > 0 || w.enemies.some((e) => !e.passive && !e.dead && !e.unaware && e.state !== 'idle' && Math.abs(e.cx - this.cx) < 330 && Math.abs(e.cy - this.cy) < 140);
+    this.wary = busy ? 80 : Math.max(0, this.wary - 1); // he stays on guard a while after a blow
+    const threat = !this.sheathed && (this.wary > 0 || this.keepReady || this.flourish > 0 || w.enemies.some((e) => !e.passive && !e.dead && !e.unaware && e.state !== 'idle' && Math.abs(e.cx - this.cx) < 330 && Math.abs(e.cy - this.cy) < 140)); // (sword at the belt: he stands at ease whoever is there)
     this.ready = approach(this.ready, threat ? 1 : 0, threat ? 0.12 : 0.012);
   }
 
-  /** Keep the blade edge facing down at rest; in sword skills it follows the swing direction. */
-  private updateEdge() {
-    const a = this.pose.sword;
-    const da = Math.atan2(Math.sin(a - this.prevSword), Math.cos(a - this.prevSword));
-    this.prevSword = a;
-    if (this.state === 'attack') return; // locked at attack start
-    if (this.state === 'skill' && this.skill?.usesSword) {
-      if (Math.abs(da) > 0.15) this.edgeSide = da > 0 ? 1 : -1;
-      return;
-    }
-    const c = Math.cos(a);
-    if (Math.abs(c) > 0.3) this.edgeSide = c > 0 ? 1 : -1;
-  }
-
-  /** Soft footfalls synced to the run cycle (two per cycle), plus a skid on hard turns. */
+  /** Soft footfalls on the frame a foot touches down, plus a skid on hard turns. */
   private footsteps(w: World) {
-    if (!this.onGround || this.state === 'dash') { this.stepPhase = this.runPhase; return; }
-    const before = Math.floor(this.stepPhase * 2 + 0.25), after = Math.floor(this.runPhase * 2 + 0.25);
-    if (after !== before && Math.abs(this.vx) > 60 && !this.sneaking) sfx.play('step', Math.min(1, Math.abs(this.vx) / T.runSpeed));
-    this.stepPhase = this.runPhase;
+    if (!this.onGround || this.state !== 'normal') return;
+    const step = this.gait.landed;
+    if (step && !this.sneaking && Math.abs(this.vx) > 60) {
+      const k = Math.min(1, Math.abs(this.vx) / T.runSpeed);
+      sfx.play('step', k);
+      if (k > 0.8) w.particles.dust(step.x, this.y + this.h, 1, -this.facing);
+    }
     const mx = input.moveX();
     if (this.state === 'normal' && mx !== 0 && Math.sign(this.vx) === -mx && Math.abs(this.vx) > T.runSpeed * 0.7 && this.skidCD <= 0) {
       sfx.play('skid');
@@ -268,12 +366,16 @@ export class Player implements Body {
   private skidCD = 0;
 
   private finishFrame(w: World) {
-    if (this.onGround && Math.abs(this.vx) > 25) this.runPhase += (Math.abs(this.vx) * DT) / (this.sneaking ? T.runStride * 0.72 : T.runStride);
     this.sx = lerp(this.sx, 1, 0.22);
     this.sy = lerp(this.sy, 1, 0.22);
-    this.pose = this.smoothPose(this.debugPose ?? computePose(this, false));
+    this.prevJoints = this.joints;
+    this.updateAir(w);
+    this.updateStow();
+    const sword = this.animate();
     this.joints = solve(this.pose);
-    this.updateEdge();
+    this.joints.blade = sword;
+    this.joints.sign = this.state === 'skill' && sword === 'belt' ? this.skill?.sign?.(this, this.t) : undefined;
+    if (this.poseFacing !== this.facing) { this.poseFacing = this.facing; this.prevJoints = this.joints; }
     this.footsteps(w);
     this.updateChains(w);
     this.updateTrail();
@@ -286,44 +388,268 @@ export class Player implements Body {
 
   /** Drive the cape, ribbons, tail and crest from this frame's pose. */
   private updateChains(w: World) {
-    this.sen.update(this.senFrame(w.frame / 60));
+    this.body.update(this.bodyFrame(w.frame / 60));
   }
 
-  senFrame(time: number): SenFrame {
+  bodyFrame(time: number): BodyFrame {
     return {
       feetX: this.cx, feetY: this.y + this.h, facing: this.facing, sx: this.sx, sy: this.sy,
       pose: this.pose, j: this.joints, vx: this.vx, vy: this.vy,
       onGround: this.onGround, clinging: this.clinging, time, dt: DT,
-      groundY: this.onGround ? this.y + this.h : null, edge: this.edgeSide,
+      groundY: this.onGround ? this.y + this.h : null,
+      chakra: this.ready * 0.6 + Math.min(1, this.chakraFlash / 12) * 0.4 + (this.state === 'skill' ? 0.4 : 0),
     };
   }
 
-  /**
-   * Locomotion poses ease toward their target (springy, no pops between states); attacks and
-   * skills snap so their frame data stays exact.
-   */
+  // ── pose springs
+  // Each state names the pose it wants. When the source of that pose changes, the difference to where the
+  // body actually was (and how fast it was moving) is kept as an offset on a damped spring. So movement
+  // carries through every change: arms swing past and settle, a landing sinks and rises again.
+  // Within a state the pose plays exactly as authored, so attack frame data is untouched.
   private poseKey = '';
-  private blendT = 0;
-  private smoothPose(target: Pose): Pose {
-    // Blend only across a change of pose source (idle → run, air → land, attack → idle ...);
-    // once settled, cycles like the run play at full amplitude.
-    const key = this.debugPose ? 'dbg' : this.state !== 'normal' ? this.state
-      : this.flourish > 0 ? 'flourish' : this.clinging ? 'cling' : !this.onGround ? 'air'
-      : this.landT > 0 ? 'land' : this.sneaking ? 'sneak' : Math.abs(this.vx) > 25 ? 'run' : 'idle';
-    if (key !== this.poseKey) {
+  private poseFacing = 1;
+  private off: Partial<Record<keyof Pose, number>> = {};
+  private offV: Partial<Record<keyof Pose, number>> = {};
+  private lastPose: Pose = IDLE;
+  /** downward speed of a landing this frame, to be soaked up by the legs (px/s) */
+  private sink = 0;
+
+  private feet = new Footwork();
+  private droveIn = false;
+  private closed = false;
+  private wary = 0;
+
+  // ── the sword: in the hand, or worn at the belt
+  sheathed = false;
+  private stow: Stow | null = null;
+  /** the sword was put away only to free his hands for a sign: out it comes again when they are done */
+  private redraw = false;
+  /** the pose beneath the gesture: the springs carry on from this one, not from the arms laid over it */
+  private under: Pose | null = null;
+  /** 0..1: how far the empty sword arm has fallen into a natural swing */
+  private free = 0;
+
+  /**
+   * Sheathe or draw on request, at any time he is on his own two feet or in a plain jump. Nothing ever waits for
+   * it: an attack draws in its own wind-up, and a raised guard simply has the sword in it.
+   */
+  private updateStow() {
+    const s0 = this.stow;
+    const armed = this.state === 'attack' || this.state === 'parry' || this.state === 'deathblow' || this.state === 'mikiri' || this.state === 'kick' || this.flourish > 0 || (this.state === 'skill' && !!this.skill?.usesSword);
+    const drop = () => { if (this.under) { this.lastPose = this.pose; this.under = null; } this.stow = null; };
+    const signs = this.state === 'skill' && !!this.skill?.handsFree;
+    if (armed) this.redraw = false;
+    if (signs && !this.sheathed && s0?.kind !== 'in') {
+      drop();
+      this.stow = { kind: 'in', t: 0, n: 0, rate: 3 };
+      this.redraw = true;
+      return;
+    }
+    if (signs && s0?.kind === 'out' && this.sheathed) { drop(); this.redraw = true; return; } // (caught reaching for the hilt)
+    const free = signs || this.state === 'normal' && !this.clinging && this.flipT <= 0 && this.flourish <= 0 && this.landT <= 0 && !this.sneaking && this.hazardT <= 0;
+    if (s0?.kind === 'quick') {
+      if (this.state !== 'attack') { drop(); this.sheathed = false; }
+    } else if (armed && (this.sheathed || s0)) {
+      drop();
+      if (this.sheathed) {
+        sfx.play('draw');
+        if (this.state === 'attack' && this.t === 0 && this.atk) this.stow = { kind: 'quick', t: 0, n: Math.max(3, this.atk.startup - 2) };
+        else this.sheathed = false;
+      }
+    } else if (s0 && !free) {
+      if (s0.kind === 'in' && s0.t >= STOW.in.enter) this.sheathed = true;
+      drop();
+    } else if (!s0 && free && !signs && (input.buffered('sheathe', 8) || (this.redraw && this.sheathed))) {
+      input.consume('sheathe');
+      this.redraw = false;
+      this.stow = { kind: this.sheathed ? 'out' : 'in', t: 0, n: 0 };
+      sfx.play('cloth');
+    }
+    const s = this.stow;
+    if (s) {
+      if (signs && s.kind === 'in') s.rate = 3;
+      const at = (mark: number) => s.t >= mark && s.t - (s.rate ?? 1) < mark; // (a hurried gesture passes its marks in strides)
+      if (s.kind === 'in') {
+        if (at(4)) sfx.play('swish', 0.3);
+        if (at(STOW.in.enter)) sfx.play('slide');
+        if (at(STOW.in.home)) { this.sheathed = true; sfx.play('sheathe'); }
+      } else if (s.kind === 'out') {
+        if (s.t === STOW.out.grip) this.sheathed = false;
+        if (s.t === STOW.out.pull) sfx.play('draw');
+      } else if (s.t === quickGrip(s.n)) this.sheathed = false;
+      if (s.t >= stowLength(s)) { this.stow = null; this.under = null; }
+    }
+    this.free = approach(this.free, this.sheathed ? 1 : 0, 0.06);
+  }
+
+  /** What the airborne poses go by, smoothed, so a cut jump or a bumped ceiling never snaps him into a new shape. */
+  private updateAir(w: World) {
+    if (this.onGround || this.clinging) { this.airT = 99; this.airNear = 0; this.airPull = 0; this.leapt = false; this.airVx = this.vx; return; }
+    const entering = this.poseKey !== `air:${this.airN}`; // a new leap starts from its own first shape; the springs do the blending
+    if (this.vy < -60) this.leapt = true;
+    let k = clamp((this.vy + 300) / 600, 0, 1);
+    if (!this.leapt) k = Math.max(k, 0.74); // stepped off an edge: no leap to show, only the drop
+    this.airK = entering ? k : lerp(this.airK, k, 0.3);
+    const run = clamp((Math.abs(this.vx) - 40) / (T.runSpeed - 60), 0, 1);
+    this.airRun = entering ? run : lerp(this.airRun, run, 0.12);
+    this.airPull = lerp(this.airPull, clamp(((this.vx - this.airVx) * this.facing) / DT / T.airAccel, -1, 1), 0.16);
+    this.airVx = this.vx;
+    // the floor, looked for as far down as he will fall in the next eight frames
+    let near = 0;
+    if (this.vy > 60) {
+      const far = (this.vy / 60) * 8;
+      for (let d = 2; d < far; d += 4) {
+        const y = this.y + this.h + d;
+        if (w.map.solidAt(this.cx, y) || w.map.standableAt(this.cx, y)) { near = 1 - d / far; break; }
+      }
+    }
+    this.airNear = lerp(this.airNear, near, 0.4);
+    if (this.airT < 99) this.airT++;
+  }
+
+  private animate(): 'hand' | 'slot' | 'belt' {
+    const walking = !this.debugPose && this.state === 'normal' && this.flourish <= 0 && !this.clinging && this.onGround && this.landT <= 0;
+    let target: Pose;
+    let key: string;
+    if (walking) {
+      target = this.gait.update({ cx: this.cx, vx: this.vx, facing: this.facing, dt: DT, time: this.animClock / 60, ready: this.ready, sneaking: this.sneaking, crouching: this.stillT > 50, grace: this.body.look === 'ira' ? 1 : 0, free: this.free }, this.joints);
+      key = this.gait.mode;
+    } else {
+      this.gait.release();
+      target = bake(this.debugPose ?? computePose(this, false));
+      key = this.debugPose ? 'dbg' : this.flourish > 0 && (this.state === 'parry' || this.state === 'normal') ? `flourish:${this.deflectN}`
+        : this.state === 'parry' ? (this.blockStun > 0 ? 'parry:block' : `parry:${this.parryN}`) : this.state === 'hurt' && this.recoiling ? 'recoil'
+        : this.state === 'attack' ? `attack:${this.atk?.name}` : this.state !== 'normal' ? this.state
+        : this.clinging ? 'cling' : !this.onGround ? `air:${this.airN}` : 'land';
+    }
+    const braced = !walking && !this.debugPose && this.onGround && (this.state === 'attack' || this.state === 'parry' || (this.state === 'normal' && this.flourish > 0) || (this.state === 'hurt' && this.recoiling));
+    if (braced && this.state !== 'attack') {
+      // guards sit at the height of the stance that follows, so nothing bobs on the way back (attacks: see driveHips)
+      const k = this.state === 'hurt' ? 0 : 0.7 * (1 - this.flourish / DEFLECT_FRAMES);
+      target = { ...target, lift: lerp(target.lift, READY_LIFT, clamp(k, 0, 1)) };
+    }
+    const was = this.under ?? this.pose, before = this.lastPose, turned = this.poseFacing !== this.facing;
+    const fresh = key !== this.poseKey || turned || (this.state === 'attack' && this.t === 0); // (the same cut twice is two cuts)
+    if (fresh) {
       this.poseKey = key;
-      // attacks and skills snap (exact frame data); everything else eases in
-      this.blendT = key === 'attack' || key === 'skill' || key === 'hurt' || key === 'deathblow' || key === 'mikiri' || key === 'kick' ? 0 : key === 'land' ? 4 : 9;
+      for (const k of NUM_KEYS) {
+        let a = was[k] as number, v = a - (before[k] as number);
+        // turning round: the same body seen from the other side, so whatever pointed forward now points back
+        if (turned) {
+          v = 0;
+          if (k === 'lean' || k === 'chest' || k === 'head' || k === 'hipX' || k === 'armF' || k === 'armB' || k === 'twist' || k === 'pelv') a = -a;
+          else if (k === 'edge') a = -a;
+          else if (k === 'yaw' && (walking || key.startsWith('air'))) a = Math.max(a, 0.95);
+        }
+        const b = target[k] as number;
+        // arms and blade take the short way round: from trailing behind, up over the shoulder
+        this.off[k] = k === 'sword' || k === 'armF' || k === 'armB' || k === 'rot' ? lerpAngle(0, a - b, 1) : a - b;
+        this.offV[k] = v;
+        if (key.startsWith('flourish')) this.off[k] = this.offV[k] = 0; // a clash is instant: the hitstop must freeze on it
+      }
     }
-    if (this.blendT <= 0) return target;
-    const k = 0.22 + 0.5 * (1 - this.blendT / 9);
-    this.blendT--;
+    if (fresh) this.carryBlade(was, target, key, walking, turned);
+    if (this.sink > 0) {
+      // the legs take the fall, the chest folds a little after them, the arms float up
+      const s = Math.min(1, this.sink / 600);
+      this.offV.lift = -2.2 * s; this.offV.lean = 0.035 * s; this.offV.chest = 0.025 * s; this.offV.head = 0.03 * s;
+      this.offV.armB = (this.offV.armB ?? 0) * 0.3 - 0.1 * s; this.offV.armF = (this.offV.armF ?? 0) * 0.3 - 0.05 * s;
+      this.sink = 0;
+    }
+    if (walking && this.gait.landed && !this.sneaking && Math.abs(this.vx) > 100) {
+      // every footfall at a run jars him a little, and the blade a moment later
+      this.offV.lift = (this.offV.lift ?? 0) - 0.22; this.offV.chest = (this.offV.chest ?? 0) + 0.006; this.offV.sword = (this.offV.sword ?? 0) + 0.014;
+    }
+    const [w, z] = SPRING[key.split(':')[0]] ?? (key.startsWith('attack') ? [0.75, 1] : [0.7, 1]);
     const out = { ...target };
-    for (const key of NUM_KEYS) {
-      const a = this.pose[key] as number, b = target[key] as number;
-      (out[key] as number) = key === 'sword' ? lerpAngle(a, b, k) : a + (b - a) * k;
+    for (const k of NUM_KEYS) {
+      let o = this.off[k] ?? 0, v = this.offV[k] ?? 0;
+      v += -w * w * o - 2 * z * w * v;
+      o += v;
+      if ((Math.abs(o) < 1e-4 && Math.abs(v) < 1e-4) || !(Math.abs(o) < 50)) o = v = 0; // settled (or, never to be seen, gone wild)
+      this.off[k] = o; this.offV[k] = v;
+      (out[k] as number) = (target[k] as number) + o;
     }
-    return out;
+    const ps = this.pass;
+    if (ps) {
+      const s = easeInOut(++ps.t / ps.n), tv = 1 - target.fore;
+      const in_ = 1 - ps.dip * Math.sin(Math.PI * s); // drawn in past his body where it would meet the floor
+      const x = lerp(ps.x, Math.cos(target.sword) * tv, s) * in_, y = lerp(ps.y, Math.sin(target.sword) * tv, s) * in_;
+      out.sword = Math.atan2(y, x); out.fore = clamp(1 - Math.hypot(x, y), 0, 1);
+      if (ps.t >= ps.n) this.pass = null;
+    }
+    if (walking) {
+      out.roll = 1; out.ground = false;
+      this.gait.resolve(out); // the hips moved: put the feet back where they stand
+    }
+    if (braced) this.stepThrough(out); else this.feet.release();
+    this.lastPose = was;
+    this.pose = out;
+    this.under = null;
+    if (!this.stow || this.debugPose) return this.sheathed && !this.debugPose ? 'belt' : 'hand';
+    this.under = out;
+    this.pose = { ...out };
+    const sword = stowPose(this.pose, this.stow);
+    this.stow.t += this.stow.rate ?? 1;
+    return sword;
+  }
+
+  /**
+   * Sword footwork. A cut: gather the back foot if it has been left behind, hold still for the wind-up, drive the
+   * front foot in with the blade, then close the stance. A guard: stand, and square up one foot at a time.
+   */
+  private stepThrough(out: Pose) {
+    const f = this.feet, dir = this.facing, g = this.body.look === 'ira' ? 1 : 0, a = this.atk;
+    if (!f.live) f.adopt(this.joints, this.px + this.w / 2, this.poseFacing);
+    const front = f.lead(dir), back = 1 - front, still = !f.stepping(0) && !f.stepping(1);
+    const brake = 1500, coast = (Math.sign(this.vx) * this.vx * this.vx) / (2 * brake); // where he will come to rest
+    const square = (k: number, off: number, slack: number, dur: number) => {
+      if (Math.abs(f.at(k, this.cx + coast, dir) - off) <= slack) return false;
+      f.step(k, this.cx + coast + off * dir, dur);
+      return true;
+    };
+    if (this.state === 'attack' && a) {
+      const d = DRIVE[a.name];
+      if (this.t === 0) {
+        this.droveIn = this.closed = false;
+        if (f.at(back, this.cx, dir) < -13 && !f.stepping(back)) f.step(back, this.cx + (coast - 8.5 * dir), Math.max(4, a.startup - 3));
+      }
+      if (d && !this.droveIn && !this.canThrust && this.t >= a.startup - 1) {
+        this.droveIn = true;
+        // he lands on the spot his body will have reached by then, plus the length of the stance
+        const n = a.lunge > 300 ? 8 : a.lunge > 200 ? 6 : 4, s = Math.min(n / 60, a.lunge / brake);
+        const to = this.cx + (a.lunge * s - (brake * s * s) / 2 + d.front) * dir;
+        if (Math.abs(to - this.cx - f.at(front, this.cx, dir) * dir) > 2) f.step(front, to, n);
+      }
+      if (this.t >= a.startup + a.active + a.recovery * 0.25 && still && !this.closed) {
+        if (!square(back, -9.4 + g, 3, 8) && !square(front, 10 - g, 3, 7)) this.closed = true;
+      }
+    } else if (still && Math.abs(this.vx) < 30 && this.flourish <= 0 && this.blockStun <= 0) {
+      if (!square(front, 10 - g, 4.5, 7)) square(back, -9.4 + g, 4.5, 7);
+    }
+    f.apply(out, this.cx, dir, this.vx * dir < -40);
+  }
+
+  /** The blade on its way between pointing ahead and pointing behind: where it set out from (length < 1 = foreshortened). */
+  private pass: { x: number; y: number; t: number; n: number; dip: number } | null = null;
+
+  /**
+   * Bringing the blade from ahead to behind (or back) swings it level around his side, past the viewer. On
+   * paper that is a straight line between the two directions with the blade drawn shorter in the middle, so
+   * it never cuts through the floor and never jumps to the other side.
+   */
+  private carryBlade(was: Pose, target: Pose, key: string, walking: boolean, turned: boolean) {
+    const round = turned || walking || key.startsWith('air:') || key === 'land' || key === 'dash' || key === 'cling' || key === 'grapple' || key === 'mikiri' || key === 'skill' || key.startsWith('parry') || key === 'deathblow'
+      || key === 'attack:slash2' || key === 'attack:up' || key === 'attack:sweep' || key === 'attack:thrust' || key === 'dead';
+    const len = 1 - was.fore, x = Math.cos(was.sword) * len * (turned ? -1 : 1), y = Math.sin(was.sword) * len;
+    const d = Math.abs(lerpAngle(0, Math.atan2(y, x) - target.sword, 1));
+    const tx = Math.cos(target.sword), ty = Math.sin(target.sword);
+    const down = (y + ty) / Math.max(0.2, Math.hypot(x + tx, y + ty)); // 1 = halfway there it points straight at the floor
+    const dips = this.onGround && down > 0.75 && d > 0.5;
+    if (key.startsWith('flourish') || !round || (d < 1.2 && len > 0.9 && !dips)) { this.pass = null; return; }
+    const quick = /^(attack|mikiri|dash|skill|parry)/.test(key);
+    this.pass = { x, y, t: 0, n: key.startsWith('parry') ? 3 : quick ? 5 : 9, dip: dips ? 0.7 : 0 };
+    this.off.sword = this.offV.sword = this.off.fore = this.offV.fore = 0;
   }
 
   private updateTrail() {
@@ -332,17 +658,22 @@ export class Player implements Body {
     let swinging = false;
     if (this.state === 'attack' && this.atk) {
       const a = this.atk;
-      swinging = this.t >= a.startup && this.t <= a.startup + a.active + 1;
-    } else if (this.state === 'skill' && this.skill?.usesSword) swinging = true;
-    else if (this.flourish > 12) swinging = true;
+      swinging = a.name !== 'thrust' && this.coil === 0 && this.t >= a.startup - 2 && this.t <= a.startup + a.active + 1; // (a thrust draws its own streak)
+    } else if (this.state === 'skill' && this.skill?.usesSword) swinging = !this.skill.trail || (this.t >= this.skill.trail[0] && this.t <= this.skill.trail[1]);
+    else if (this.flourish > DEFLECT_FRAMES - 3) swinging = true;
     if (swinging) {
       // 4 sub-samples per frame so fast swings draw a smooth crescent, not a polygon
       const SUB = 4;
       for (let k = 1; k <= SUB; k++) {
         const tt = this.t - 1 + k / SUB;
-        const rp = solve(this.state === 'normal' ? computePose(this, true) : computePose(this, true, tt));
+        const ps = this.state === 'normal' ? computePose(this, true) : computePose(this, true, tt), rp = solve(ps);
+        if (ps.fore > 0.2) continue; // still swinging past the viewer: no edge to leave a mark
         const tip = this.toWorld(rp.swordTip);
         const base = this.toWorld({ x: lerp(rp.swordBase.x, rp.swordTip.x, 0.4), y: lerp(rp.swordBase.y, rp.swordTip.y, 0.4) });
+        // sub-samples also follow the body between frames, or a lunge leaves a staircase in the arc
+        const back = 1 - k / SUB, mx = (this.px - this.x) * back, my = (this.py - this.y) * back;
+        tip.x += mx; tip.y += my; base.x += mx; base.y += my;
+        if (this.onGround) { tip.y = Math.min(tip.y, this.y + this.h - 0.5); base.y = Math.min(base.y, this.y + this.h - 0.5); }
         this.trail.push({ tip, base, life: 1 - (SUB - k) * 0.05 });
       }
     }
@@ -395,6 +726,7 @@ export class Player implements Body {
       this.airTop = this.y;
       this.coyote = T.coyoteFrames;
       this.dashAvail = true;
+      this.airJumps = T.airJumps;
       this.clingT = 0;
       this.risingUsed = false;
       this.clinging = false;
@@ -403,9 +735,8 @@ export class Player implements Body {
 
   private land(w: World, impact: number) {
     const k = clamp(impact / 600, 0.25, 1);
-    this.sx = 1 + 0.38 * k;
-    this.sy = 1 - 0.32 * k;
-    if (this.state === 'normal') this.landT = Math.round(4 + 4 * k);
+    this.squash(1 + 0.2 * k, 1 - 0.18 * k);
+    this.sink = Math.max(impact, 120);
     if (this.state === 'normal' && this.y - this.airTop > T.hardLandDrop) {
       this.landT = Math.max(this.landT, T.hardLandFrames + 3);
       this.landLag = T.hardLandFrames;
@@ -416,17 +747,47 @@ export class Player implements Body {
     sfx.play('land', k);
   }
 
-  squash(sx: number, sy: number) { this.sx = sx; this.sy = sy; }
+  /** A hint of stretch on the drawing. Kept small: he is a man in cloth, not rubber. */
+  squash(sx: number, sy: number) { this.sx = 1 + (sx - 1) * 0.28; this.sy = 1 + (sy - 1) * 0.28; }
 
   private jump(w: World) {
     this.vy = -T.jumpVel;
     this.coyote = 0;
     this.onGround = false;
     this.jumpCut = true;
+    this.airT = 0; this.airN++;
     this.landT = 0;
     this.squash(0.72, 1.3);
     w.particles.dust(this.cx, this.y + this.h, 5);
     sfx.play('jump');
+    sfx.play('cloth');
+  }
+
+  /**
+   * The second jump: a step on nothing. He turns over once, forward, and the stick decides where the leap
+   * goes from here, so it can carry on, stop short, or double back over a foe's head.
+   */
+  private airJump(w: World) {
+    const mx = input.moveX();
+    this.airJumps--;
+    this.vy = -T.airJumpVel;
+    if (mx !== 0) { this.vx = mx * Math.max(T.runSpeed, this.vx * mx); this.facing = mx; } else this.vx *= 0.55;
+    this.jumpCut = true;
+    this.airTop = this.y;
+    this.airT = 99; this.airN++;
+    this.flipT = this.flipLen = T.airJumpFrames; this.flipDir = 1;
+    this.squash(0.8, 1.22);
+    const fx0 = this.cx, fy = this.y + this.h;
+    w.fx.push(new CustomFx(0.26, (ctx, k) => { // a ripple of chakra under the foot
+      const e = 1 - (1 - k) * (1 - k);
+      ctx.globalAlpha = (1 - k) * 0.85;
+      ctx.strokeStyle = CHAKRA; ctx.lineWidth = 2.2 * (1 - k) + 0.3;
+      ctx.beginPath(); ctx.ellipse(fx0, fy, 5 + 19 * e, 1.6 + 4.2 * e, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }));
+    w.particles.embers(this.cx, fy, 6, CHAKRA, 40);
+    sfx.play('jump', 0.8);
+    sfx.play('swish', 0.5);
     sfx.play('cloth');
   }
 
@@ -435,7 +796,9 @@ export class Player implements Body {
     this.vy = -T.wallJumpVy;
     this.wallLock = climb ? T.wallClimbLockFrames : T.wallJumpLockFrames;
     this.wallLockDir = side;
-    this.flipT = climb ? 0 : 24;
+    this.flipT = climb ? 0 : 24; this.flipLen = 24; this.flipDir = 1;
+    this.airJumps = T.airJumps;
+    this.airT = 99; this.airN++;
     this.facing = -side;
     this.clinging = false;
     this.clingT = 0;
@@ -463,34 +826,50 @@ export class Player implements Body {
     if (input.buffered('hook', 10) && this.hookCD <= 0) {
       input.consume('hook');
       if (this.hookTarget) { this.startHook(w, this.hookTarget); return true; }
-      this.fizzle(w, 'Nothing to hook');
+      this.fizzle(w, 'Nothing to hook', false);
     }
     if (allowAttack && input.buffered('attack', T.attackBufferFrames)) {
       input.consume('attack');
-      const counter = skillFor('counter');
-      if (this.counterWindow > 0 && counter && !this.findDeathblow(w)) { this.counterWindow = 0; this.startSkill(w, counter, true); return true; }
       this.startAttack(w);
       return true;
     }
-    // dedicated skill keys (Q / E / R) …
-    for (const [act, slot] of [['ripple', 'down'], ['bolt', 'side'], ['fang', 'up']] as const) {
+    // the four spell slots …
+    for (let i = 0; i < SLOTS.length; i++) {
+      if (!input.buffered(SLOTS[i], 6)) continue;
+      input.consume(SLOTS[i]);
+      return this.trySkill(w, inSlot(i));
+    }
+    // … the four tools …
+    for (let i = 0; i < TOOLS.length; i++) {
+      if (!input.buffered(TOOLS[i], 6)) continue;
+      input.consume(TOOLS[i]);
+      const def = toolAt(i);
+      return !!def && this.trySkill(w, def);
+    }
+    // … the two sword skills …
+    for (const [act, slot] of [['ripple', 'down'], ['fang', 'up']] as const) {
       if (input.buffered(act, 6)) {
         input.consume(act);
         const def = skillFor(slot);
         if (def) return this.trySkill(w, def);
       }
     }
-    // … or skill button + direction (controller)
+    // … or skill key + direction
     if (input.buffered('skill', 6)) {
       input.consume('skill');
-      const dir = input.held('down') ? 'down' : input.held('up') ? 'up' : 'side';
-      const def = skillFor(dir);
+      const def = input.held('down') ? skillFor('down') : input.held('up') ? skillFor('up') : inSlot(0);
       if (def) return this.trySkill(w, def);
     }
-    if (input.held('heal') && this.onGround) {
-      const def = skillFor('heal');
-      if (def && this.qi >= def.cost && this.hp < T.maxHp) return this.trySkill(w, def);
-      if (input.pressed('heal')) this.fizzle(w, this.hp >= T.maxHp ? 'Health full' : 'Not enough Qi');
+    if (input.buffered('heal', 8) && this.onGround) {
+      input.consume('heal');
+      const def = flask();
+      if (this.hp >= T.maxHp) this.fizzle(w, 'Health full', false);
+      else if (def) return this.trySkill(w, def);
+    }
+    if (input.buffered('up', 4) && this.onGround && w.shrines.some((s) => s.near(this))) {
+      input.consume('up');
+      if (!w.hunted) { this.startSkill(w, REST, true); return true; }
+      this.fizzle(w, 'Not while they are after you', false);
     }
     // still holding guard (after a hit, a dash, an attack): raise it again, but with no deflect window
     if (input.held('parry') && this.state !== 'parry') {
@@ -555,7 +934,7 @@ export class Player implements Body {
     this.physics(w);
     this.onGround = false;
     h.stuck = Math.hypot(this.x - bx, this.y - by) < 0.6 ? h.stuck + 1 : 0;
-    if (zt % 3 === 0) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#3b302a', 0.16));
+    if (zt % 3 === 0) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#3b302a', 0.16, this.body.look));
   }
 
   private releaseHook(w: World, vy: number) {
@@ -566,6 +945,7 @@ export class Player implements Body {
     this.hook = null;
     this.hookCD = 5;
     this.dashAvail = true;
+    this.airJumps = T.airJumps;
     this.risingUsed = false;
     this.jumpCut = false;
     this.airTop = this.y;
@@ -576,16 +956,17 @@ export class Player implements Body {
     w.particles.dust(this.cx, this.cy, 3, 0, 'rgba(60,50,45,0.35)');
   }
 
-  private fizzle(w: World, msg: string) {
-    this.qiFail = 24;
+  private fizzle(w: World, msg: string, chakra = true) {
+    if (chakra) this.chakraFail = 24;
     sfx.play('fizzle');
     w.particles.dust(this.cx, this.cy, 4, 0, 'rgba(60,50,45,0.5)');
     w.fx.push(new TextPop(this.cx, this.y - 6, msg, CREAM, 8, 0.7));
   }
 
   private trySkill(w: World, def: SkillDef): boolean {
-    if (this.qi < def.cost) { this.fizzle(w, 'Not enough Qi'); return false; }
-    if (!this.onGround && !def.allowAir) { this.fizzle(w, 'Needs footing'); return false; }
+    if (def.stock !== undefined && this.left(def) <= 0) { this.lack = { id: def.id, t: 30 }; this.fizzle(w, 'None left', false); return false; }
+    if (this.chakra < def.cost) { this.fizzle(w, 'Not enough Chakra'); return false; }
+    if (!this.onGround && !def.allowAir) { this.fizzle(w, 'Needs footing', false); return false; }
     if (def.canUse && !def.canUse(this, w)) { this.fizzle(w, 'Not yet'); return false; }
     this.startSkill(w, def, false);
     return true;
@@ -596,7 +977,7 @@ export class Player implements Body {
     this.skill = def;
     this.skillData = {};
     this.clinging = false;
-    if (!free) this.qi = Math.max(0, this.qi - def.cost);
+    if (!free) this.chakra = Math.max(0, this.chakra - def.cost);
     def.start(this, w);
   }
 
@@ -606,14 +987,15 @@ export class Player implements Body {
     let mx = mx0;
     if (this.wallLock > 0 && mx === this.wallLockDir) mx = 0;
 
-    const target = mx * (this.sneaking ? T.sneakSpeed : T.runSpeed * (this.landLag > 0 ? 0.35 : 1));
+    const target = mx * (this.sneaking ? T.sneakSpeed : T.runSpeed) * (this.landLag > 0 ? 0.35 : 1);
     let accel: number;
-    if (this.onGround) accel = mx !== 0 ? T.groundAccel : T.groundDecel;
+    if (this.onGround) accel = mx === 0 ? T.groundDecel : this.vx * mx < 0 ? T.groundTurn : T.groundAccel;
     else accel = mx !== 0 ? T.airAccel : T.airDecel;
     if (this.wallLock > 0 && mx === 0) accel = 0; // keep the kick-off momentum
     if (Math.abs(this.vx) > T.runSpeed && Math.sign(this.vx) === mx) accel = T.airDecel * 0.5;
     this.vx = approach(this.vx, target, accel * DT);
     if (mx !== 0 && this.wallLock <= 0) this.facing = mx;
+    if (this.flourish > 0 && Math.abs(this.vx) > 90) this.flourish = 0; // walking out of it
 
     // wall cling: hand and foot grip the stone
     const wall = this.onGround ? 0 : wallSide(w.map, this, 2);
@@ -652,6 +1034,10 @@ export class Player implements Body {
         if (ws !== 0) {
           input.consume('jump');
           this.wallJump(w, ws, mx0 === ws);
+        } else if (this.airJumps > 0 && !(this.vy > 0 && [4, 9, 14].some((d) => w.map.solidAt(this.cx, this.y + this.h + d)))) {
+          // (a press just before landing waits for the ground: the second jump is not thrown away)
+          input.consume('jump');
+          this.airJump(w);
         }
       }
     }
@@ -681,10 +1067,10 @@ export class Player implements Body {
   }
 
   private stDash(w: World) {
-    this.vx = this.dashDir * T.dashSpeed;
+    this.vx = this.dashDir * T.dashSpeed * lerp(1.22, 0.78, Math.min(1, this.t / (T.dashFrames - 1))); // bursts out, eases into the run; same distance
     this.vy = 0;
     if (this.t % 2 === 0) {
-      w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#2a2528'));
+      w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#2a2528', 0.22, this.body.look));
     }
     this.physics(w);
     if (this.checkMikiri(w)) return;
@@ -693,6 +1079,13 @@ export class Player implements Body {
       this.setState('normal');
       this.jump(w);
       this.vx = this.dashDir * T.runSpeed * 1.3; // dash-jump keeps momentum
+      this.dashCD = T.dashCooldownFrames;
+      return;
+    }
+    if (this.t >= 4 && !this.onGround && this.airJumps > 0 && input.buffered('jump', T.jumpBufferFrames)) {
+      input.consume('jump');
+      this.setState('normal');
+      this.airJump(w);
       this.dashCD = T.dashCooldownFrames;
       return;
     }
@@ -719,6 +1112,7 @@ export class Player implements Body {
     let def: AttackDef;
     if (!this.onGround && (down || (!up && this.pogoTargetBelow(w)))) def = ATTACKS.pogo;
     else if (up) def = ATTACKS.up;
+    else if (down && this.onGround) { def = ATTACKS.sweep; this.combo = 0; this.comboT = 0; }
     else if (!this.onGround) def = ATTACKS.air;
     else {
       if (this.comboT <= 0) this.combo = 0;
@@ -729,9 +1123,10 @@ export class Player implements Body {
     const mx = input.moveX();
     if (mx !== 0 && !this.clinging) this.facing = mx;
     if (this.clinging) this.clinging = false;
+    this.canThrust = def.ground && def.name !== 'up' && def.name !== 'sweep';
+    this.coil = 0;
+    this.flourish = 0;
     this.atk = def;
-    // the cutting edge leads the strike: compare blade angle at wind-up vs end of the active frames
-    this.edgeSide = attackPose(def.name, def.startup + def.active, def).sword >= attackPose(def.name, 0, def).sword ? 1 : -1;
     this.atkSet = new Set();
     this.pogoDone = false;
     this.setState('attack');
@@ -741,6 +1136,33 @@ export class Player implements Body {
   private stAttack(w: World) {
     const a = this.atk!;
     const t = this.t;
+    // still holding the button as the cut is about to fall: wait, and then it is a thrust instead
+    if (this.canThrust && this.onGround && t === a.startup - (a.name === 'thrust' ? 1 : 2)) {
+      const held = input.held('attack');
+      if (a.name === 'thrust') {
+        if (this.coil === 0) this.thrustReady(w);
+        if (held && this.coil < T.thrustKeepFrames) this.coil++;
+        else this.canThrust = false;
+      } else if (!held) { this.canThrust = false; this.coil = 0; }
+      else if (t + ++this.coil >= T.thrustHoldFrames) {
+        this.atk = ATTACKS.thrust;
+        this.coil = 0; this.combo = 0; this.comboT = 0;
+        this.t = -1; // (finishFrame counts it up to 0)
+        this.vx = approach(this.vx, 0, 1500 * DT);
+        this.applyGravity();
+        this.physics(w);
+        sfx.play('cloth', 0.8);
+        return;
+      }
+      if (this.canThrust) {
+        this.vx = approach(this.vx, 0, 1500 * DT);
+        this.applyGravity();
+        this.physics(w);
+        if (a.name === 'thrust' && this.tryActions(w, false)) return;
+        this.t--;
+        return;
+      }
+    }
     if (this.onGround) {
       this.vx = approach(this.vx, 0, 1500 * DT);
       this.applyGravity();
@@ -755,6 +1177,8 @@ export class Player implements Body {
     if (t === activeStart && this.onGround && a.lunge) this.vx = this.facing * a.lunge;
     if (t === activeStart) {
       sfx.play(a.heavy ? 'swishHeavy' : 'swish');
+      if (a.name === 'thrust') this.thrustStreak(w);
+      if (a.name === 'sweep') { for (const k of [14, 30, 46]) w.particles.dust(this.cx + this.facing * k, this.y + this.h, 3, this.facing); }
       if (a.heavy) { w.camera.addTrauma(0.08); this.squash(1.15, 0.9); }
     }
     if (t >= activeStart && t < activeEnd) {
@@ -772,19 +1196,45 @@ export class Player implements Body {
     }
     if (t >= activeEnd) {
       if (input.buffered('attack', T.attackBufferFrames)) {
-        const counter = skillFor('counter');
         input.consume('attack');
-        if (this.counterWindow > 0 && counter && !this.findDeathblow(w)) { this.counterWindow = 0; this.startSkill(w, counter, true); return; }
         this.startAttack(w);
         return;
       }
-      if (input.buffered('jump', T.jumpBufferFrames) && (this.onGround || this.coyote > 0 || wallSide(w.map, this, 7) !== 0)) {
+      if (input.buffered('jump', T.jumpBufferFrames) && (this.onGround || this.coyote > 0 || this.airJumps > 0 || wallSide(w.map, this, 7) !== 0)) {
         this.setState('normal');
         return;
       }
       if (this.tryActions(w, false)) return;
+      // the blow is spent: walking off ends the follow-through early
+      if (this.onGround && input.moveX() !== 0 && t >= activeEnd + a.recovery * (a.heavy ? 0.6 : 0.4)) { this.setState('normal'); return; }
     }
     if (t >= activeEnd + a.recovery || (!a.ground && this.onGround && t >= activeEnd)) this.setState('normal');
+  }
+
+  /** Fully drawn: a glint runs to the point. */
+  private thrustReady(w: World) {
+    const tip = this.toWorld(this.joints.swordTip);
+    w.fx.push(new HitSpark(tip.x, tip.y, 13, 0.16, CREAM));
+    sfx.play('windup', 0.5);
+  }
+
+  /** The line a thrust leaves in the air: a long needle, there and gone. */
+  private thrustStreak(w: World) {
+    const y = this.y + this.h - 25, d = this.facing;
+    w.fx.push(new CustomFx(0.2, (ctx, k) => {
+      const x = this.cx + d * 8, L = 82 + 26 * k, h = 3.4 * (1 - k) * (1 - k);
+      ctx.globalAlpha = 1 - k;
+      for (const [c, s] of [[INK, 1.7], [CREAM, 1]] as const) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.moveTo(x + d * 40 * k, y);
+        ctx.quadraticCurveTo(x + d * L * 0.7, y - h * s, x + d * L, y);
+        ctx.quadraticCurveTo(x + d * L * 0.7, y + h * s, x + d * 40 * k, y);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }));
+    w.particles.dust(this.cx - d * 8, this.y + this.h, 4, -d);
   }
 
   /** A lantern or spikes just below the feet: the obvious thing to do is strike down, so do that. */
@@ -804,6 +1254,7 @@ export class Player implements Body {
     this.vy = apexY === undefined ? -T.pogoVel
       : -Math.min(720, Math.max(380, Math.sqrt(2 * T.gravity * Math.max(0, this.y + this.h - apexY))));
     this.dashAvail = true;
+    this.airJumps = T.airJumps;
     this.risingUsed = false;
     this.jumpCut = false;
     this.squash(0.8, 1.2);
@@ -815,6 +1266,8 @@ export class Player implements Body {
     // mashing is punished like Nine Sols / Sekiro: a re-press right after a whiff gets a tight window
     this.parryPerfect = this.sinceWhiff < T.parryMashFrames ? T.perfectParryMashedFrames : T.perfectParryFrames;
     this.setState('parry');
+    this.parryN++;
+    this.flourish = 0;
     this.blockStun = 0;
     this.parryCaught = false;
     this.guardHeld = false;
@@ -870,14 +1323,13 @@ export class Player implements Body {
       this.parryCaught = true;
       this.guardHeld = true;
     } else this.setState('normal');
-    // the clash throws both apart a little: space to read the next move, and a clean counter dash
-    if (dir) this.vx = dir * 150;
-    this.flourish = 18;
-    sfx.play('sheathe');
-    this.counterWindow = T.counterWindowFrames;
+    // a step's worth of give, no more: both stay in reach, so blow answers blow
+    if (dir) this.vx = dir * 80;
+    this.deflectN++;
+    this.flourish = DEFLECT_FRAMES;
     this.iframes = Math.max(this.iframes, 8);
-    this.gainQi(T.qiPerPerfect);
-    this.squash(1.12, 0.92);
+    this.gainChakra(T.chakraPerPerfect);
+    this.squash(1.06, 0.96);
     void w;
   }
 
@@ -905,6 +1357,7 @@ export class Player implements Body {
     this.posture = 0;
     this.blockStun = 0;
     this.hurtLen = T.guardBreakFrames;
+    this.recoiling = false;
     this.setState('hurt');
     this.vx = -this.facing * 160;
     sfx.play('guardBreak');
@@ -916,11 +1369,12 @@ export class Player implements Body {
     input.rumble(200, 0.7, 0.7);
   }
 
-  /** An enemy turned Sen's swing aside: a recoil that leaves him open to their counter. */
+  /** An enemy turned Sen's swing aside: a recoil that lasts a beat: just long enough to deflect what comes back. */
   onDeflected(w: World, awayDir: number) {
-    this.hurtLen = 22;
+    this.hurtLen = T.recoilFrames;
     this.setState('hurt');
-    this.vx = awayDir * 170;
+    this.recoiling = true;
+    this.vx = awayDir * 90;
     this.addPosture(w, T.deflectedPosture);
   }
 
@@ -938,9 +1392,10 @@ export class Player implements Body {
   findSilentKill(w: World): Enemy | null {
     const fy = this.y + this.h;
     for (const e of w.enemies) {
-      if (!e.unaware) continue;
+      const sleeping = e.asleep && !e.mighty;
+      if (!e.unaware && !sleeping) continue;
       const dx = this.cx - e.cx, gap = Math.abs(dx) - e.w / 2 - this.w / 2;
-      const behind = Math.sign(dx) === -e.facing || Math.abs(dx) < 4;
+      const behind = sleeping || this.hide > 0.9 || Math.sign(dx) === -e.facing || Math.abs(dx) < 4; // out of the dark, any side will do
       if (behind && gap < T.backstabRange && Math.abs(e.feetY - fy) < 30) return e;
       if (!this.onGround && !this.clinging && this.vy > -80 && e.y - fy > -12 && e.y - fy < 120 && Math.abs(dx) < 52) return e;
     }
@@ -955,7 +1410,7 @@ export class Player implements Body {
     this.setState('deathblow');
     this.iframes = Math.max(this.iframes, 50);
     this.clinging = false;
-    this.counterWindow = 0;
+    this.flourish = 0;
     sfx.play('sheathe');
     void w;
   }
@@ -978,7 +1433,7 @@ export class Player implements Body {
       if (this.t >= (this.silent === 'above' ? 30 : 44)) { this.dbTarget = null; this.silent = null; this.setState('normal'); }
       return;
     }
-    if (this.t === 11) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, VERMILION, 0.3));
+    if (this.t === 11) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, VERMILION, 0.3, this.body.look));
     if (this.t === 13) {
       w.time.stop(14);
       w.time.slowmo(0.6, 0.25);
@@ -999,7 +1454,7 @@ export class Player implements Body {
       } else w.particles.ink(cx, cy, this.facing, -0.3, 16, VERMILION, 360);
       w.fx.push(new TextPop(cx, e.y - 14, 'Deathblow', GOLD, 11, 1));
       e.deathblow(w);
-      this.gainQi(1);
+      this.gainChakra(20);
     }
     if (this.t >= 42) { this.dbTarget = null; this.setState('normal'); }
   }
@@ -1021,7 +1476,7 @@ export class Player implements Body {
     }
     w.fx.push(new TextPop(cx, e.y - 14, 'Silent Kill', '#e8483a', 10, 1));
     e.deathblow(w);
-    this.gainQi(1);
+    this.gainChakra(20);
   }
 
   // ───────────────────────── answering perilous attacks
@@ -1096,30 +1551,33 @@ export class Player implements Body {
     this.vy = clamp(dy / left / DT, -700, 900);
     this.physics(w);
     this.onGround = false;
-    if (this.t % 2 === 0) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#2a2528', 0.16));
-    if (this.t < 8 && Math.hypot(dx, dy) > 9) return;
+    if (this.t % 2 === 0) w.fx.push(new Afterimage(this.joints, this.pose, this.cx, this.y + this.h, this.facing, '#2a2528', 0.16, this.body.look));
+    if (this.t < 8) return;
     // the foot lands
     this.counterFoe = null;
     e.perilousT = 999;
     e.vx = 0;
     e.addPosture(w, e.postureMax * T.jumpKickPosture * e.answerPostureMult);
-    if (e.state !== 'broken') e.stagger(40);
+    if (e.state !== 'broken') e.stagger(52);
+    e.vx = 0;
+    e.crush = 1;
     sfx.play('mikiri');
     sfx.play('heavyHit', 0.5);
     w.time.stop(9);
     w.time.slowmo(0.3, 0.35);
     w.camera.addTrauma(0.35);
     w.screenFlash('#fff6e0', 0.3);
-    w.fx.push(new TextPop(e.cx, e.y - 14, 'Jump Kick', GOLD, 11, 0.9));
+    w.fx.push(new TextPop(this.cx, this.y - 14, 'Jump Kick', GOLD, 12, 1));
     w.fx.push(new Ring(e.cx, e.y + 4, 4, 46, 0.3, CREAM, 3));
     w.particles.sparks(e.cx, e.y + 4, 16, GOLD, -Math.PI / 2, 2.6, 320);
     input.rumble(160, 0.7, 0.8);
-    this.counterWindow = T.counterWindowFrames;
-    this.gainQi(T.qiPerPerfect);
+    this.gainChakra(T.chakraPerPerfect);
     // and springs off it, turning over backwards
-    this.vy = -440;
-    this.vx = -this.facing * 95;
-    this.flipT = 24;
+    this.vy = -450;
+    this.vx = -this.facing * 105;
+    this.flipT = this.flipLen = 24;
+    this.flipDir = -1;
+    this.airJumps = T.airJumps;
     this.jumpCut = false;
     this.dashAvail = true;
     this.airTop = this.y;
@@ -1145,43 +1603,60 @@ export class Player implements Body {
     return false;
   }
 
-  /** Mikiri Counter: dash into a perilous thrust and pin the blade underfoot. */
+  /**
+   * Mikiri Counter: dash into a perilous thrust. Three beats, so it can be seen as well as felt: he slips
+   * past the point, his foot drives the weapon into the ground, and he stands on it with his blade drawn back.
+   */
   startMikiri(w: World, attacker: Enemy | null, dir: number) {
     this.setState('mikiri');
     this.counterFoe = attacker;
     this.facing = -dir || this.facing;
     this.vx = 0;
     this.vy = Math.min(this.vy, 0);
-    this.iframes = Math.max(this.iframes, 34);
-    this.counterWindow = T.counterWindowFrames;
-    sfx.play('mikiri');
-    w.time.stop(9);
-    w.time.slowmo(0.35, 0.3);
-    w.camera.addTrauma(0.35);
-    w.screenFlash('#fff6e0', 0.35);
-    w.fx.push(new TextPop(this.cx, this.y - 12, 'Mikiri', GOLD, 11, 0.9));
-    w.particles.sparks(this.cx + this.facing * 14, this.y + this.h - 2, 18, GOLD, 0, Math.PI * 2, 340);
-    w.particles.dust(this.cx, this.y + this.h, 8);
+    this.iframes = Math.max(this.iframes, 48);
+    sfx.play('cloth');
+    sfx.play('swish', 0.6);
+    w.time.slowmo(0.2, 0.5);
     if (attacker && !attacker.dead) {
       attacker.perilousT = 999; // spent: no second Mikiri off the same thrust
+      if (attacker.state !== 'broken') attacker.stagger(64);
       attacker.vx = 0;
-      attacker.addPosture(w, attacker.postureMax * T.mikiriPosture * attacker.answerPostureMult);
-      if (attacker.state !== 'broken') attacker.stagger(40);
+      attacker.pinT = 1;
     }
-    this.gainQi(T.qiPerPerfect);
+  }
+
+  private mikiriStomp(w: World) {
+    const e = this.counterFoe;
+    const foot = { x: this.cx + this.facing * 14, y: this.y + this.h };
+    sfx.play('mikiri');
+    sfx.play('slam', 0.5);
+    w.time.stop(11);
+    w.time.slowmo(0.4, 0.35);
+    w.camera.addTrauma(0.45);
+    w.camera.kick(0.06);
+    w.screenFlash('#fff6e0', 0.3);
+    w.fx.push(new TextPop(this.cx, this.y - 14, 'Blade Pinned', GOLD, 11, 1));
+    w.fx.push(new Ring(foot.x, foot.y - 1, 4, 52, 0.3, CREAM, 3));
+    w.fx.push(new BurstLines(foot.x, foot.y - 2, 8, 12, 42, 0.22, INK));
+    w.particles.sparks(foot.x, foot.y - 3, 26, GOLD, -Math.PI / 2, 2.8, 380);
+    w.particles.dust(foot.x, foot.y, 12);
+    input.rumble(180, 0.8, 0.9);
+    if (e && !e.dead) e.addPosture(w, e.postureMax * T.mikiriPosture * e.answerPostureMult);
+    this.gainChakra(T.chakraPerPerfect);
   }
 
   private stMikiri(w: World) {
     const e = this.counterFoe;
-    if (e && !e.dead && this.t < 6) {
+    if (e && !e.dead && this.t < T.mikiriStomp) {
       // slide in so the stamp lands on the shaft, however far out the dash was answered
-      const tx = e.cx - this.facing * (e.w / 2 + 15);
-      this.vx = (tx - this.cx) * this.facing > 0 ? clamp((tx - this.cx) * 16, -560, 560) : 0;
-    } else this.vx = approach(this.vx, 0, 3600 * DT);
+      const tx = e.cx - this.facing * (e.w / 2 + 26);
+      this.vx = (tx - this.cx) * this.facing > 0 ? clamp((tx - this.cx) * 18, -620, 620) : 0;
+    } else this.vx = approach(this.vx, 0, 5200 * DT);
     this.applyGravity();
     this.physics(w);
-    if (this.t >= 22) this.setState('normal');
-    else if (this.t >= 12) this.tryActions(w);
+    if (this.t === T.mikiriStomp) this.mikiriStomp(w);
+    if (this.t >= T.mikiriFrames) this.setState('normal');
+    else if (this.t >= T.mikiriStomp + 5) this.tryActions(w);
   }
 
   private stSkill(w: World) {
@@ -1212,8 +1687,8 @@ export class Player implements Body {
       dmg = Math.round(dmg * T.counterHitMult);
       w.fx.push(new TextPop(this.cx, this.y - 8, 'Counter-hit', '#ff7a55', 7, 0.6));
     }
-    this.hp -= dmg;
-    this.iframes = T.hurtIFrames;
+    this.hp = w.dev.health ? T.maxHp : this.hp - dmg;
+    this.iframes = this.blink = T.hurtIFrames;
     this.hurtFlash = 10;
     this.clinging = false;
     this.vx = dir * 230;
@@ -1228,6 +1703,7 @@ export class Player implements Body {
     input.rumble(220, 0.8, 0.9);
     if (this.hp <= 0) { this.hp = 0; this.die(w); return; }
     this.hurtLen = 16;
+    this.recoiling = false;
     this.setState('hurt');
   }
 
@@ -1235,7 +1711,7 @@ export class Player implements Body {
     this.applyGravity();
     this.vx = approach(this.vx, 0, 500 * DT);
     this.physics(w);
-    if (this.t >= this.hurtLen) { this.hurtLen = 16; this.setState('normal'); }
+    if (this.t >= this.hurtLen) { this.hurtLen = 16; this.recoiling = false; this.setState('normal'); }
   }
 
   private spikeHit(w: World) {
@@ -1248,7 +1724,7 @@ export class Player implements Body {
     input.rumble(200, 0.7, 0.8);
     if (this.hp <= 0) { this.hp = 0; this.die(w); return; }
     this.hazardT = 40;
-    this.iframes = 50;
+    this.iframes = this.blink = 50;
     this.vx = this.vy = 0;
     w.screenFlash('#16120f', 0.5);
   }
@@ -1279,13 +1755,14 @@ export class Player implements Body {
 
     let a = 1;
     if (this.hazardT > 0) a = this.hazardT > 20 ? (this.hazardT - 20) / 20 : 1 - this.hazardT / 20;
-    if (this.iframes > 0 && this.state !== 'dash' && this.state !== 'dead' && this.flourish <= 0 && this.state !== 'skill'
-      && this.state !== 'deathblow' && this.state !== 'mikiri' && this.state !== 'kick' && this.counterWindow <= 0) {
+    if (this.blink > 0 && this.iframes > 0 && this.state !== 'dash' && this.state !== 'dead') {
       if (Math.floor(this.iframes / 3) % 2 === 0) a *= 0.35;
     }
     ctx.globalAlpha = a;
 
-    const frame = this.senFrame(this.animClock / 60);
+    const frame = this.bodyFrame(this.animClock / 60);
+    // in-between drawing for screens faster than 60 Hz, so a planted foot stays planted there too
+    if (alpha < 1 && this.prevJoints !== this.joints) frame.j = lerpJoints(this.prevJoints, this.joints, alpha);
     // the hook rope runs from the far (rope) hand, so it goes behind the body
     if (this.state === 'grapple' && this.hook) {
       const hand = this.toWorld(this.joints.haB);
@@ -1298,8 +1775,9 @@ export class Player implements Body {
       drawRope(ctx, hand, tip, this.hook.zip ? 0 : 1 - e * 0.7, this.animClock / 60);
       ctx.restore();
     }
-    this.sen.draw(ctx, frame, ix, iy);
-    if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) this.sen.draw(ctx, frame, ix, iy, '#fff3e0');
+    if (this.shade > 0.01) this.body.drawHidden(ctx, frame, ix, iy, this.shade);
+    else this.body.draw(ctx, frame, ix, iy);
+    if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) this.body.draw(ctx, frame, ix, iy, '#fff3e0');
 
     // posture bar over the head (grows from the centre; red as it nears a guard break)
     if (this.posture > 1 && this.state !== 'dead') {
@@ -1323,7 +1801,7 @@ export class Player implements Body {
       let prevA = 0;
       const pol = tr.map((p, i) => {
         let ang = Math.atan2(p.tip.y - piv.y, p.tip.x - piv.x);
-        if (i > 0) { while (ang - prevA > Math.PI) ang -= Math.PI * 2; while (ang - prevA < -Math.PI) ang += Math.PI * 2; }
+        if (i > 0) { ang -= Math.PI * 2 * Math.round((ang - prevA) / (Math.PI * 2)); }
         prevA = ang;
         return { a: ang, ro: Math.hypot(p.tip.x - piv.x, p.tip.y - piv.y), ri: Math.hypot(p.base.x - piv.x, p.base.y - piv.y), life: p.life };
       });
@@ -1368,18 +1846,6 @@ export class Player implements Body {
       }
     }
 
-    // perfect-window glint on the blade while guarding
-    if (this.state === 'parry' && this.parryWindow() === 'perfect') {
-      const tip = this.toWorld(this.joints.swordTip);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const g = ctx.createRadialGradient(tip.x + ix, tip.y + iy, 0, tip.x + ix, tip.y + iy, 12);
-      g.addColorStop(0, 'rgba(255,240,200,0.9)');
-      g.addColorStop(1, 'rgba(255,200,120,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(tip.x + ix - 12, tip.y + iy - 12, 24, 24);
-      ctx.restore();
-    }
     ctx.globalAlpha = 1;
   }
 }

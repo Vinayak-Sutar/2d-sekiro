@@ -1,7 +1,12 @@
+import { headName } from './heroes';
+import { place } from '../render/places';
 import { PERIL, nearestPeril } from './perilCue';
 import { input, Action } from '../core/input';
 import { T } from '../tuning';
-import { skillFor } from '../skills/registry';
+import { SLOTS, inSlot } from '../skills/slots';
+import { TOOLS, flask, toolAt } from '../tools/pouch';
+import { drawSpellIcon } from '../render/spellIcons';
+import type { SpellBook } from './spellBook';
 import type { World } from '../world';
 
 /**
@@ -12,10 +17,11 @@ import type { World } from '../world';
  *   under the thumb; it re-centres if the thumb drags past the rim (no "lost the stick" moments).
  * - **Right thumb: a fan of face buttons around the bottom-right corner.** The most-used verbs
  *   (Strike, Deflect, Jump) are the largest and nearest the thumb's rest. Dash sits above Jump.
- *   The three skills ring above them. The thumb can *roll* from one button to the next without
+ *   The four spell slots ring above them and the four tools ring those; Heal and Sheathe sit over the stick. The fire
+ *   pot is aimed by dragging from its button and thrown by letting go. The thumb can *roll* from one button to the next without
  *   lifting, which is how deflect → strike → deflect rhythms are played on glass.
- * - **Context cues** stand in for the missing physical feel: Dash pulses red when a 危 thrust or
- *   grab is coming, Jump when a 危 sweep is, Strike turns gold for a counter and red for a
+ * - **Context cues** stand in for the missing physical feel: Dash pulses red when a marked thrust or
+ *   grab is coming, Jump when a marked sweep is, Strike turns red for a
  *   Deathblow, and a ring around Deflect shows Sen's posture.
  * - Everything is inset by the device safe areas, sizes scale with the screen, and the
  *   controls hide when a keyboard or controller is used and return on the next touch.
@@ -26,13 +32,17 @@ import type { World } from '../world';
 type Btn = {
   id: string;
   action: Action;
-  kanji: string;
+  /** the verb in Devanagari */
+  glyph: string;
   label: string;
   /** position relative to the bottom-right corner, in layout units */
   ux: number; uy: number; ur: number;
   /** left-side buttons anchor to the bottom-left corner instead */
   left?: boolean;
-  slot?: 'side' | 'down' | 'up' | 'heal';
+  /** one of the four tools (0 to 3), or the flask (4): it shows how many are left */
+  tool?: number;
+  /** one of the four spell slots: it shows whatever the player has put there */
+  spell?: number;
   /** only shown (and pressable) while it means something: the hook, when a ring is in reach */
   contextual?: boolean;
   x: number; y: number; r: number;
@@ -42,20 +52,28 @@ type Btn = {
 
 const BTNS: Omit<Btn, 'x' | 'y' | 'r' | 'pointer' | 'flash'>[] = [
   // Strike + Deflect on the outer column (thumb's resting spot), Jump + Dash on the inner one
-  { id: 'attack', action: 'attack', kanji: '斬', label: 'STRIKE', ux: -1.05, uy: -0.95, ur: 0.68 },
-  { id: 'parry', action: 'parry', kanji: '弾', label: 'DEFLECT', ux: -0.85, uy: -2.4, ur: 0.6 },
-  { id: 'jump', action: 'jump', kanji: '跳', label: 'JUMP', ux: -2.42, uy: -0.86, ur: 0.62 },
-  { id: 'dash', action: 'dash', kanji: '疾', label: 'DASH', ux: -2.15, uy: -2.2, ur: 0.5 },
-  { id: 'fang', action: 'fang', kanji: '牙', label: 'FANG', ux: -0.62, uy: -3.78, ur: 0.38, slot: 'up' },
-  { id: 'ripple', action: 'ripple', kanji: '震', label: 'RIPPLE', ux: -1.72, uy: -3.62, ur: 0.38, slot: 'down' },
-  { id: 'bolt', action: 'bolt', kanji: '焔', label: 'BOLT', ux: -2.95, uy: -3.22, ur: 0.38, slot: 'side' },
-  { id: 'heal', action: 'heal', kanji: '息', label: 'HEAL', ux: 0.85, uy: -3.4, ur: 0.4, left: true, slot: 'heal' },
+  { id: 'attack', action: 'attack', glyph: 'वार', label: 'STRIKE', ux: -1.05, uy: -0.95, ur: 0.68 },
+  { id: 'parry', action: 'parry', glyph: 'रोध', label: 'DEFLECT', ux: -0.85, uy: -2.4, ur: 0.6 },
+  { id: 'jump', action: 'jump', glyph: 'कूद', label: 'JUMP', ux: -2.42, uy: -0.86, ur: 0.62 },
+  { id: 'dash', action: 'dash', glyph: 'वेग', label: 'DASH', ux: -2.15, uy: -2.2, ur: 0.5 },
+  ...([[-3.62, -2.3], [-2.95, -3.22], [-1.72, -3.62], [-0.62, -3.78]] as const).map(([ux, uy], i) => ({ id: SLOTS[i] as string, action: SLOTS[i] as Action, glyph: '', label: '', ux, uy, ur: 0.4, spell: i })),
+  ...([[-4.68, -1.85], [-4.4, -3.08], [-3.52, -4.1], [-2.3, -4.5]] as const).map(([ux, uy], i) => ({ id: TOOLS[i] as string, action: TOOLS[i] as Action, glyph: '', label: '', ux, uy, ur: 0.37, tool: i })),
+  { id: 'heal', action: 'heal', glyph: '', label: 'HEAL', ux: 0.85, uy: -3.4, ur: 0.42, left: true, tool: 4 },
+  { id: 'sheathe', action: 'sheathe', glyph: 'म्यान', label: 'SHEATHE', ux: 1.95, uy: -3.3, ur: 0.36, left: true },
   // appears left of Jump when a hook ring is in reach: jump → hook is a thumb slide
-  { id: 'hook', action: 'hook', kanji: '鉤', label: 'HOOK', ux: -3.55, uy: -1.5, ur: 0.46, contextual: true },
+  { id: 'hook', action: 'hook', glyph: 'पाश', label: 'HOOK', ux: -3.72, uy: -1.18, ur: 0.46, contextual: true },
 ];
+
+const skillOf = (b: Btn) => (b.spell !== undefined ? inSlot(b.spell) : b.tool === 4 ? flask() : b.tool !== undefined ? toolAt(b.tool) : undefined);
 
 type Settings = { size: number; opacity: number };
 const STORE = 'ink-ember-touch';
+
+/** The title screen's headwear label, in the middle between the two heroes. */
+export const onHeadLabel = (x: number, y: number) => Math.abs(x - window.innerWidth / 2) < Math.max(70, window.innerHeight * 0.22) && y > window.innerHeight * 0.62 && y < window.innerHeight * 0.79;
+
+/** And the one below it, for the place they fight in. */
+export const onPlaceLabel = (x: number, y: number) => Math.abs(x - window.innerWidth / 2) < Math.max(70, window.innerHeight * 0.22) && y >= window.innerHeight * 0.79 && y < window.innerHeight * 0.92;
 
 export class TouchControls {
   private cv: HTMLCanvasElement;
@@ -75,7 +93,7 @@ export class TouchControls {
   private pauseBtns: { id: string; label: string; x: number; y: number; w: number; h: number }[] = [];
   private t = 0;
 
-  constructor(private getWorld: () => World, private getMode: () => 'title' | 'play' | 'pause') {
+  constructor(private getWorld: () => World, private getMode: () => 'title' | 'play' | 'pause', private book: SpellBook) {
     try { Object.assign(this.settings, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* defaults */ }
     this.btns = BTNS.map((b) => ({ ...b, x: 0, y: 0, r: 0, pointer: null, flash: 0 }));
     this.cv = document.createElement('canvas');
@@ -150,7 +168,7 @@ export class TouchControls {
     const L = { x: this.safe.l + 0.15 * u, y: this.h - this.safe.b - 0.12 * u };
     for (const b of this.btns) {
       const o = b.left ? L : R;
-      b.x = o.x + b.ux * u; b.y = o.y + b.uy * u; b.r = b.ur * u;
+      b.x = o.x + b.ux * u; b.r = b.ur * u; b.y = Math.max(this.safe.t + b.r + 18, o.y + b.uy * u);
     }
     this.stick.max = 0.85 * u;
     this.stick.restX = L.x + 1.75 * u;
@@ -171,6 +189,7 @@ export class TouchControls {
   private press(b: Btn, id: number) {
     b.pointer = id;
     b.flash = 1;
+    if (b.action === 't4') input.touchAim = null;
     input.setTouch(b.action, true);
     if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(8);
   }
@@ -181,6 +200,7 @@ export class TouchControls {
   private releaseAll() {
     for (const b of this.btns) b.pointer = null;
     this.stick.pointer = null;
+    input.touchAim = null;
     input.releaseAllTouch();
   }
 
@@ -190,9 +210,11 @@ export class TouchControls {
     try { this.cv.setPointerCapture(e.pointerId); } catch { /* fine */ }
     const mode = this.getMode();
     const x = e.clientX, y = e.clientY;
+    if (this.book.open) { this.book.tap(x, y); return; }
     if (mode === 'title') {
-      input.setTouch('jump', true); // any tap starts the game
-      setTimeout(() => input.setTouch('jump', false), 60);
+      const side: Action = onHeadLabel(x, y) ? 'down' : onPlaceLabel(x, y) ? 'hook' : x < this.w / 2 ? 'left' : 'right'; // a tap chooses a hero; a second tap on the same one begins
+      input.setTouch(side, true);
+      setTimeout(() => input.setTouch(side, false), 60);
       this.enterFullscreen();
       return;
     }
@@ -226,6 +248,11 @@ export class TouchControls {
     // thumb rolling between face buttons
     const cur = this.btns.find((b) => b.pointer === e.pointerId);
     if (!cur) return;
+    if (cur.action === 't4') { // the fire pot: pulling away from its button aims it
+      const dx = (x - cur.x) / (this.u * 1.5), dy = (y - cur.y) / (this.u * 1.5), d = Math.hypot(dx, dy);
+      input.touchAim = d < 0.2 ? null : { x: dx / Math.max(1, d), y: dy / Math.max(1, d) };
+      return;
+    }
     const stillOn = Math.hypot(x - cur.x, y - cur.y) < cur.r * 1.35;
     if (stillOn) return;
     const next = this.hit(x, y, 1.0);
@@ -248,8 +275,9 @@ export class TouchControls {
     const mag = Math.hypot(nx, ny);
     const dz = 0.22;
     const ax = Math.abs(nx);
-    input.setTouch('right', mag > dz && nx > 0.3);
-    input.setTouch('left', mag > dz && nx < -0.3);
+    const pulled = ny > 0.55 && ax < ny * 0.7; // pulled down, a little off straight: not a step
+    input.setTouch('right', mag > dz && nx > 0.3 && !pulled);
+    input.setTouch('left', mag > dz && nx < -0.3 && !pulled);
     // up/down need a clearer push so running is never mistaken for aiming
     input.setTouch('up', ny < -0.55 && -ny > ax * 0.75);
     input.setTouch('down', ny > 0.55 && ny > ax * 0.75);
@@ -280,6 +308,10 @@ export class TouchControls {
     for (const b of this.pauseBtns) {
       if (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h) continue;
       if (b.id === 'resume') { input.setTouch('pause', true); setTimeout(() => input.setTouch('pause', false), 60); }
+      if (b.id === 'hero') { input.setTouch('right', true); setTimeout(() => input.setTouch('right', false), 60); }
+      if (b.id === 'head') { input.setTouch('down', true); setTimeout(() => input.setTouch('down', false), 60); }
+      if (b.id === 'place') { input.setTouch('hook', true); setTimeout(() => input.setTouch('hook', false), 60); }
+      if (b.id === 'book') { input.setTouch('book', true); setTimeout(() => input.setTouch('book', false), 60); }
       if (b.id === 'size-') this.settings.size = Math.max(0.75, +(this.settings.size - 0.1).toFixed(2));
       if (b.id === 'size+') this.settings.size = Math.min(1.35, +(this.settings.size + 0.1).toFixed(2));
       if (b.id === 'op-') this.settings.opacity = Math.max(0.25, +(this.settings.opacity - 0.1).toFixed(2));
@@ -305,7 +337,7 @@ export class TouchControls {
     const portrait = this.h > this.w;
     if (portrait) { this.drawRotate(); ctx.restore(); return; }
     const mode = this.getMode();
-    if (mode === 'title') { ctx.restore(); return; }
+    if (mode === 'title' || this.book.open) { ctx.restore(); return; }
     this.drawPauseBtn();
     if (mode === 'pause') { this.drawPauseMenu(); ctx.restore(); return; }
     const w = this.getWorld();
@@ -383,10 +415,11 @@ export class TouchControls {
       ctx.fillText(val, bx + bw + u * 0.475, y + bh / 2);
     });
     // resume + fullscreen
-    const ry = y + bh + 10, rw = u * 2.6;
-    const btns: [string, string, number][] = [['resume', 'Resume', this.w / 2 - rw - 8]];
-    if (document.fullscreenEnabled && !document.fullscreenElement) btns.push(['fs', 'Full screen', this.w / 2 + 8]);
-    else btns[0][2] = this.w / 2 - rw / 2;
+    const ry = y + bh + 10;
+    const names: [string, string][] = [['resume', 'Resume'], ['book', 'Spells'], ['hero', 'Other hero'], ['head', headName()], ['place', place().name]];
+    if (document.fullscreenEnabled && !document.fullscreenElement) names.push(['fs', 'Full screen']);
+    const rw = Math.min(u * 2.6, (this.w - this.safe.l - this.safe.r - 24) / names.length - 12);
+    const btns = names.map(([id, label], i): [string, string, number] => [id, label, this.w / 2 + (i - names.length / 2) * (rw + 12) + 6]);
     for (const [id, label, x] of btns) {
       this.pauseBtns.push({ id, label, x, y: ry, w: rw, h: bh });
       ctx.fillStyle = id === 'resume' ? 'rgba(194,53,43,0.85)' : 'rgba(14,12,11,0.75)';
@@ -456,16 +489,16 @@ export class TouchControls {
       case 'attack':
         if (p.findDeathblow(w)) return { color: '#ff3b26', text: 'DEATHBLOW', pulse: true, dim: false };
         if (p.findSilentKill(w)) return { color: '#ff3b26', text: 'SILENT KILL', pulse: true, dim: false };
-        if (p.counterWindow > 0) return { color: '#e8b04a', text: 'COUNTER', pulse: true, dim: false };
         return none;
       case 'parry':
         return { ...none, ring: p.posture / T.senPostureMax };
       case 'hook':
         return p.hookTarget ? { color: '#e8b04a', pulse: true, dim: false } : none;
+      case 'sheathe':
+        return { ...none, text: p.sheathed ? 'DRAW' : 'SHEATHE' };
       default: {
-        const def = b.slot ? skillFor(b.slot) : null;
-        const cost = def?.cost ?? 0;
-        return { ...none, dim: p.qi < cost };
+        const def = skillOf(b);
+        return { ...none, text: def?.hud?.toUpperCase(), dim: !!def && (def.stock !== undefined ? p.left(def) <= 0 : p.chakra < def.cost) };
       }
     }
   }
@@ -509,11 +542,14 @@ export class TouchControls {
       ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = FADE * Math.min(1, base + (c.pulse ? 0.3 : 0));
     }
-    // kanji + label
+    // the word and its label
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = held ? '#16120f' : (c.color || '#f1e4c2');
-    ctx.font = `bold ${Math.round(r * (b.ur < 0.45 ? 0.95 : 0.78))}px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", "MS Mincho", serif`;
-    ctx.fillText(b.kanji, b.x, b.y - r * (b.ur < 0.45 ? 0 : 0.12));
+    ctx.font = `bold ${Math.round(r * (b.ur < 0.45 ? 0.66 : 0.6))}px "Noto Serif Devanagari", "Kohinoor Devanagari", "Nirmala UI", Mangal, serif`;
+    const own = skillOf(b);
+    if (own) drawSpellIcon(ctx, own.id, b.x, b.y, r * 0.78);
+    else ctx.fillText(b.glyph, b.x, b.y - r * (b.ur < 0.45 ? 0 : 0.12));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const small = b.ur < 0.45;
     ctx.font = `bold ${Math.max(8, Math.round(small ? 9 : r * 0.24))}px "Palatino Linotype", Georgia, serif`;
     ctx.fillStyle = held && !small ? '#16120f' : 'rgba(241,228,194,0.85)';
@@ -522,15 +558,15 @@ export class TouchControls {
       ctx.strokeText(c.text ?? b.label, b.x, b.y + r + 8);
       ctx.fillText(c.text ?? b.label, b.x, b.y + r + 8);
     } else ctx.fillText(c.text ?? b.label, b.x, b.y + r * 0.52);
-    // Qi cost pips on skills
-    if (b.slot) {
-      const def = skillFor(b.slot);
-      const cost = def?.cost ?? 0;
-      for (let i = 0; i < cost; i++) {
-        const px = b.x + (i - (cost - 1) / 2) * 7, py = b.y - r - 5;
-        ctx.fillStyle = '#e8b04a';
-        ctx.beginPath(); ctx.arc(px, py, 2.4, 0, Math.PI * 2); ctx.fill();
-      }
+    // what the spell takes from the chakra bar, or how many of the tool are left
+    const def = own;
+    if (def) {
+      ctx.font = 'bold 9px "Palatino Linotype", Georgia, serif';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(14,12,11,0.7)';
+      const tool = def.stock !== undefined, n = !tool ? `${def.cost}` : w.dev.stock ? '∞' : `${w.player.left(def)}`;
+      ctx.strokeText(n, b.x, b.y - r - 6);
+      ctx.fillStyle = tool ? '#f7e6c6' : '#5fe3e0';
+      ctx.fillText(n, b.x, b.y - r - 6);
     }
     ctx.globalAlpha = FADE;
   }

@@ -6,8 +6,8 @@ import { Col, Enemy, HitResult } from './enemy';
 import type { World } from '../world';
 
 /**
- * Training post. Never dies. When Sen stands close it swings a slow, glinting, parryable
- * arm so the perfect-parry timing can be practised. A good Qi well for trying skills.
+ * Training post. Never dies. When Sen stands close it swings a slow, parryable
+ * arm so the perfect-parry timing can be practised. A good Chakra well for trying skills.
  */
 export class Dummy extends Enemy {
   wobble = 0;
@@ -20,7 +20,7 @@ export class Dummy extends Enemy {
     this.bleeds = false;
     this.kbResist = 1;
     this.poiseMax = 99999;
-    this.qiDrop = 0;
+    this.chakraDrop = 0;
     // it teaches the posture duel: deflect its swing, and it raises its arm against spam
     this.postureMax = 60;
     this.postureRegen = 16;
@@ -69,7 +69,6 @@ export class Dummy extends Enemy {
         }
         break;
       case 'windup':
-        if (this.t === 0) this.telegraph('windup', 35);
         if (this.t >= 34) this.setState('strike');
         break;
       case 'strike':
@@ -123,12 +122,12 @@ export class Dummy extends Enemy {
     else if (this.state === 'strike') a = -2 + (this.t / 5) * 3.4;
     else if (this.state === 'pokeW') { a = Math.PI - 0.15; reach = 16; shx = -2; }      // drawn back, level
     else if (this.state === 'poke') { a = 0; reach = 30 + Math.min(1, this.t / 2) * 6; shx = 4; } // straight jab
+    else if (this.pin >= 0) { a = 0.72 * this.pin; reach = 36; shx = 4; }
     else if (this.state === 'lowW') { a = 2.2; reach = 24; shx = 0; }
     else if (this.state === 'low') { a = 0.95 - Math.min(1, this.t / 4) * 0.3; reach = 34; shx = 2; }
     const sh = { x: shx, y: this.state === 'low' || this.state === 'lowW' ? -22 : -28 };
     const tip = { x: sh.x + Math.cos(a) * reach, y: sh.y + Math.sin(a) * reach };
     limb(ctx, sh, tip, 3, 2.2, c('#3b2c22'), 230);
-    if (this.state === 'windup') this.drawCue(ctx, tip.x, tip.y);
     ctx.restore();
   }
 }

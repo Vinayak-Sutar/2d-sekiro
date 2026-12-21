@@ -21,7 +21,7 @@ export class ShieldBrute extends Enemy {
     this.name = 'Shield Brute';
     this.kbResist = 0.75;
     this.poiseMax = 9999;
-    this.qiDrop = 1.2;
+    this.chakraDrop = 24;
     // the shield soaks blows but each one costs posture: batter it, or deflect the smash, to break it
     this.postureMax = 110;
     this.postureRegen = 11;
@@ -34,13 +34,14 @@ export class ShieldBrute extends Enemy {
   receiveHit(hb: Hitbox, w: World): HitResult {
     if (this.dead) return 'immune';
     const fromFront = Math.sign(hb.srcX - this.cx) === this.facing;
-    const pierce = hb.kind === 'ripple' || hb.kind === 'pogo' || hb.kind === 'dive';
+    const pierce = hb.kind === 'ripple' || hb.kind === 'pogo' || hb.kind === 'dive' || hb.kind === 'thrust';
     if (fromFront && !pierce && this.state !== 'stagger' && this.state !== 'chargeRecover' && this.state !== 'broken') {
       this.barsT = 0;
       if (this.unaware) this.notice(w);
       this.addPosture(w, hb.damage * 0.8);
       return 'blocked';
     }
+    if (fromFront && hb.kind === 'thrust' && this.state !== 'broken') this.addPosture(w, hb.damage * 0.9); // past the rim of the shield
     return super.receiveHit(hb, w);
   }
 
@@ -63,7 +64,6 @@ export class ShieldBrute extends Enemy {
         break;
       case 'smashWindup':
         this.vx = 0;
-        if (this.t === 0) this.telegraph('smashWindup', 41);
         if (this.t >= 40) this.setState('smash');
         break;
       case 'smash':
@@ -145,7 +145,6 @@ export class ShieldBrute extends Enemy {
     const ctip = { x: hand.x + clubDir.x * 26, y: hand.y + clubDir.y * 26 };
     stroke(ctx, [hand, ctip], 3.5, 8, c('#3a2c20'), 145, 0.4, 0);
     blob(ctx, ctip.x, ctip.y, 5.5, 5.5, 0, c('#5a4632'), 146);
-    if (s === 'smashWindup') this.drawCue(ctx, ctip.x, ctip.y);
     // body
     blob(ctx, 0, -14, 15, 16, 0, c('#16120f'), 147);
     blob(ctx, -3, -18, 9, 10, 0, c('#2a221d'), 148, 0.5);

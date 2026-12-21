@@ -1,17 +1,21 @@
+import { Pads } from './gamepad';
+
 /**
- * Action-based input. Keyboard + Gamepad API (standard mapping).
+ * Action-based input: keyboard, mouse, touch and controllers (see gamepad.ts).
  *
  * - poll() runs every fixed step (even during hitstop) and records fresh presses.
+ * - frame() runs on every drawn frame and only catches controller presses. In slow motion steps are far apart,
+ *   and a quick tap could otherwise fall between two of them.
  * - tick() runs only when gameplay advances, ageing the press buffers.
  *   So a button tapped during a hitstop freeze is still buffered when the world resumes.
  */
 export type Action =
   | 'left' | 'right' | 'up' | 'down'
   | 'jump' | 'attack' | 'parry' | 'dash' | 'skill' | 'heal'
-  | 'ripple' | 'bolt' | 'fang' | 'hook'
+  | 'ripple' | 'fang' | 's1' | 's2' | 's3' | 's4' | 'magic' | 't1' | 't2' | 't3' | 't4' | 'tools' | 'book' | 'hook' | 'sheathe'
   | 'pause' | 'debug';
 
-export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'bolt', 'fang', 'hook', 'pause', 'debug'];
+export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'fang', 's1', 's2', 's3', 's4', 'magic', 't1', 't2', 't3', 't4', 'tools', 'book', 'hook', 'sheathe', 'pause', 'debug'];
 export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 const KEYMAP: Record<string, Action> = {
@@ -23,9 +27,14 @@ const KEYMAP: Record<string, Action> = {
   KeyJ: 'attack', KeyX: 'attack',
   KeyL: 'parry', KeyC: 'parry',
   ShiftLeft: 'dash', ShiftRight: 'dash', Semicolon: 'dash', KeyV: 'dash',
-  // one key per skill (left hand stays on WASD, right hand on the mouse)
-  KeyQ: 'bolt', KeyE: 'ripple', KeyR: 'fang',
-  KeyF: 'hook', KeyG: 'hook', KeyO: 'hook',
+  // the four spell slots (left hand stays on WASD, right hand on the mouse), and the two sword skills
+  Digit1: 's1', Digit2: 's2', Digit3: 's3', Digit4: 's4', KeyQ: 's1',
+  // the four tools; the knives also within reach of the left hand
+  Digit5: 't1', Digit6: 't2', Digit7: 't3', Digit8: 't4', KeyG: 't1',
+  KeyE: 'ripple', KeyR: 'fang',
+  Tab: 'book',
+  KeyF: 'hook', KeyO: 'hook',
+  KeyT: 'sheathe',
   // legacy: skill button + direction
   KeyI: 'skill', KeyB: 'skill',
   KeyZ: 'heal', KeyU: 'heal', KeyN: 'heal',
@@ -33,22 +42,8 @@ const KEYMAP: Record<string, Action> = {
   F1: 'debug', Backquote: 'debug',
 };
 
-/** Standard gamepad mapping button indices. */
 /** Mouse buttons (MouseEvent.button): left = attack, right = parry. */
 const MOUSEMAP: Record<number, Action> = { 0: 'attack', 2: 'parry' };
-
-const PAD: Partial<Record<Action, number[]>> = {
-  jump: [0],          // A / Cross
-  dash: [1, 7],       // B / Circle, RT
-  attack: [2],        // X / Square
-  skill: [3],         // Y / Triangle
-  heal: [4],          // LB / L1
-  parry: [5],         // RB / R1
-  hook: [6],          // LT / L2: the grappling hook
-  debug: [8],         // Select / Share
-  pause: [9],         // Start / Options
-  up: [12], down: [13], left: [14], right: [15],
-};
 
 const mk = <V>(val: V) => Object.fromEntries(ACTIONS.map((a) => [a, val])) as Record<Action, V>;
 
@@ -63,15 +58,17 @@ export class Input {
   private mouseHeld = new Set<number>();
   /** On-screen touch controls write here (see ui/touch.ts). */
   private touchDown = mk(false);
+  /** where a thumb is dragging from a tool that is aimed, up to 1 long (see ui/touch.ts) */
+  touchAim: { x: number; y: number } | null = null;
+  /** the mouse on the page, and when it last moved */
+  readonly mouse = { x: 0, y: 0, at: -1e9 };
   /** Browsers synthesise mouse events after a touch; ignore mouse input right after one. */
   lastTouchAt = -1e9;
 
   lastDevice: Device = 'keyboard';
-  padId: string | null = null;
-  padButtons: boolean[] = [];
-  padAxes: number[] = [];
+  readonly pads = new Pads();
+  private padPrev = mk(false);
   anyPressed = false;
-  private pad: Gamepad | null = null;
   private onFirstGesture: (() => void) | null = null;
 
   constructor(target: Window = window) {
@@ -115,6 +112,7 @@ export class Input {
         this.latched.add(a);
       }
     });
+    target.addEventListener('mousemove', (e) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.at = performance.now(); });
     target.addEventListener('mouseup', (e) => {
       const a = MOUSEMAP[e.button];
       if (a && this.mouseHeld.delete(e.button)) this.keyCount[a] = Math.max(0, this.keyCount[a] - 1);
@@ -136,41 +134,20 @@ export class Input {
   /** Called once on the first key/click so the audio context can start. */
   onGesture(fn: () => void) { this.onFirstGesture = fn; }
 
-  poll() {
-    const padDown = mk(false);
-    this.pad = null;
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const p of pads) {
-      if (p && p.connected) { this.pad = p; break; }
-    }
-    if (this.pad) {
-      const pad = this.pad;
-      this.padId = pad.id;
-      this.padButtons = pad.buttons.map((b) => b.pressed || b.value > 0.5);
-      this.padAxes = pad.axes.slice(0, 4).map((x) => Math.round(x * 100) / 100);
-      for (const a of ACTIONS) {
-        const idx = PAD[a];
-        if (!idx) continue;
-        for (const i of idx) {
-          const b = pad.buttons[i];
-          if (b && (b.pressed || b.value > 0.5)) padDown[a] = true;
-        }
-      }
-      const ax = pad.axes[0] ?? 0, ay = pad.axes[1] ?? 0;
-      if (ax < -0.45) padDown.left = true;
-      if (ax > 0.45) padDown.right = true;
-      if (ay < -0.5 && -ay > Math.abs(ax) * 0.6) padDown.up = true;
-      if (ay > 0.5 && ay > Math.abs(ax) * 0.6) padDown.down = true;
-      if (ACTIONS.some((a) => padDown[a] && !this.prev[a])) {
-        this.lastDevice = 'gamepad';
-        this.anyPressed = true;
-      }
-    } else {
-      this.padId = null;
-    }
-
+  /** Read the controllers and remember anything newly pressed until the next poll. */
+  frame() {
+    this.pads.sample();
     for (const a of ACTIONS) {
-      const d = this.keyCount[a] > 0 || padDown[a] || this.touchDown[a];
+      const d = !!this.pads.down[a];
+      if (d && !this.padPrev[a]) { this.latched.add(a); this.lastDevice = 'gamepad'; this.anyPressed = true; }
+      this.padPrev[a] = d;
+    }
+  }
+
+  poll() {
+    this.frame();
+    for (const a of ACTIONS) {
+      const d = this.keyCount[a] > 0 || this.padPrev[a] || this.touchDown[a];
       const fresh = (d && !this.prev[a]) || this.latched.has(a);
       this.pressedNow[a] = fresh;
       this.releasedNow[a] = !d && this.prev[a];
@@ -194,6 +171,9 @@ export class Input {
   consume(a: Action) { this.age[a] = Infinity; }
   clearBuffers() { for (const a of ACTIONS) this.age[a] = Infinity; }
 
+  /** Aimed with the right stick, or with a thumb: a direction up to 1 long, or null when neither is pushed. */
+  aim(): { x: number; y: number } | null { return this.lastDevice === 'touch' ? this.touchAim : this.lastDevice === 'gamepad' ? this.pads.aim : null; }
+
   moveX(): number { return (this.down.right ? 1 : 0) - (this.down.left ? 1 : 0); }
   moveY(): number { return (this.down.down ? 1 : 0) - (this.down.up ? 1 : 0); }
 
@@ -203,7 +183,8 @@ export class Input {
       if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false && Math.max(weak, strong) >= 0.3) navigator.vibrate(Math.min(70, Math.round(ms * 0.35)));
       return;
     }
-    const act = (this.pad as unknown as { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } } | null)?.vibrationActuator;
+    if (this.lastDevice !== 'gamepad') return;
+    const act = (this.pads.pad as unknown as { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } } | null)?.vibrationActuator;
     if (act && act.playEffect) {
       act.playEffect('dual-rumble', { duration: ms, weakMagnitude: weak, strongMagnitude: strong, startDelay: 0 }).catch(() => {});
     }

@@ -1,8 +1,9 @@
 import { drawCounterPrompt } from './ui/perilCue';
 import { T } from './tuning';
-import { Rect, Vec, lerp, overlap, pointInRect, rand } from './core/math';
+import { Rect, Vec, clamp, lerp, overlap, pointInRect, rand } from './core/math';
 import { Camera } from './core/camera';
 import { sfx } from './core/audio';
+import { input } from './core/input';
 import { TileMap } from './physics/tilemap';
 import { Hitbox } from './combat/hitbox';
 import { TimeCtl } from './combat/hitstop';
@@ -11,13 +12,15 @@ import { Particles } from './render/particles';
 import { Effect, Ring } from './render/fx';
 import { setBoil } from './render/inkBrush';
 import { LevelRenderer } from './render/levelRenderer';
+import type { StageArt } from './render/stage';
+import { paintPlace, place } from './render/places';
 import { Player } from './player/player';
 import { Enemy } from './enemies/enemy';
 import { Projectile } from './enemies/projectile';
 import { JadeSentinel } from './enemies/jadeSentinel';
 import { Kagero } from './enemies/kagero';
-import { LevelDef, AreaDef } from './level/level01';
-import { Shrine } from './level/checkpoint';
+import { LevelDef, AreaDef, EntitySpawn, SpawnType } from './level/level01';
+import { RestFire } from './level/checkpoint';
 import { Anchor, anchorState } from './player/grapple';
 import { spawnEntity } from './level/spawner';
 
@@ -27,6 +30,8 @@ export const DT = 1 / 60;
 export interface Actor {
   update(w: World): boolean;
   draw(ctx: CanvasRenderingContext2D): void;
+  /** smoke: nothing can be seen through this circle */
+  veil?: { x: number; y: number; r: number };
 }
 
 export class World {
@@ -42,7 +47,17 @@ export class World {
   camera = new Camera();
   time = new TimeCtl();
   levelR: LevelRenderer;
-  shrines: Shrine[];
+  stage: StageArt | null = null;
+  /** title screen: the place without the people */
+  bare = false;
+  private quietT = 0;
+  /** which of the arena's waves is being fought */
+  private wave = 0;
+  /** testing switches (ui/dev): chakra, health and tools that never run out, and whether the waves come */
+  dev = { chakra: false, health: false, stock: false, waves: true };
+  /** foes put here by hand; those still standing when the player dies are put back */
+  private bench: { s: EntitySpawn; e: Enemy }[] = [];
+  shrines: RestFire[];
   anchors: Anchor[];
   private hookLook = 0;
   checkpoint: Vec;
@@ -68,21 +83,36 @@ export class World {
     this.map = level.map;
     this.player = new Player(level.spawn.x, level.spawn.y);
     this.levelR = new LevelRenderer(this.map);
+    this.paintPlace();
     this.particles.solid = (x, y) => this.map.solidAt(x, y);
     this.anchors = level.anchors.map((a) => new Anchor(a.x, a.y, this.map));
-    this.shrines = level.shrines.map((s) => new Shrine(s.x, s.y));
-    this.shrines[0].lit = true;
-    this.checkpoint = { ...level.shrines[0] };
+    this.shrines = level.shrines.map((s) => new RestFire(s.x, s.y));
+    if (this.shrines[0]) this.shrines[0].lit = true;
+    this.checkpoint = this.shrines[0]?.seat ?? { ...level.spawn };
     this.spawnEnemies();
     this.pickRoom();
     this.camera.snap(this.player.cx, this.player.cy);
+  }
+
+  /** Put up the chosen backdrop (see render/places). */
+  paintPlace() {
+    if (!this.level.stage) return;
+    this.stage = paintPlace(this.level.stage);
+    this.level.areas[0].title = place().title;
   }
 
   private spawnEnemies() {
     this.enemies = [];
     this.boss = null;
     this.duel = null;
-    for (const s of this.level.entities) {
+    const waves = this.level.waves;
+    if (waves && !this.dev.waves) {
+      const again = this.bench.filter((b) => !b.e.dead);
+      this.bench = [];
+      for (const b of again) this.admit(b.s);
+      return;
+    }
+    for (const s of waves ? [...this.level.entities, ...waves[this.wave % waves.length]] : this.level.entities) {
       if (s.type === 'sentinel' && this.bossDefeated) continue;
       if (s.type === 'kagero' && this.duelDefeated) continue;
       const e = spawnEntity(s, this);
@@ -90,6 +120,55 @@ export class World {
       if (e instanceof Kagero) this.duel = e;
       this.enemies.push(e);
     }
+  }
+
+  private admit(s: EntitySpawn): Enemy {
+    const e = spawnEntity(s, this);
+    if (e instanceof Kagero) { this.duel = e; this.duelDefeated = false; }
+    if (e instanceof JadeSentinel) { // no gate to wake him here: he wakes as he arrives
+      this.boss = e;
+      this.bossActive = true; this.bossDefeated = false;
+      e.wake();
+    }
+    this.enemies.push(e);
+    this.bench.push({ s, e });
+    return e;
+  }
+
+  /** Put a foe in the arena by hand, a few steps in front of the player. The waves stop, and their foes leave. */
+  spawnFoe(type: SpawnType) {
+    if (this.dev.waves) this.clearFoes();
+    const p = this.player, st = this.level.stage ?? { left: 0, right: this.map.pxW, floorY: p.y + p.h };
+    const lo = st.left + 40, hi = st.right - 40;
+    const room = (d: number) => (d > 0 ? hi - p.cx : p.cx - lo);
+    const dir = room(p.facing) >= 110 ? p.facing : -p.facing;
+    // clear of whoever is already there: the nearest free spot, further out first
+    const free = (x: number) => this.enemies.every((e) => e.dead || Math.abs(e.cx - x) > 34);
+    let x = clamp(p.cx + dir * 150, lo, hi);
+    for (let i = 0; i < 24 && !free(x); i++) {
+      const k = Math.ceil((i + 1) / 2) * 38 * (i % 2 ? -1 : 1), at = p.cx + dir * 150 + dir * k;
+      if (at >= lo && at <= hi && Math.abs(at - p.cx) > 70) x = at;
+    }
+    // the two that hang in the air, the rest on the ground
+    const y = st.floorY - (type === 'archer' ? 80 : type === 'lantern' ? 60 : 0);
+    const e = this.admit({ type, x, y, facing: x < p.cx ? 1 : -1 });
+    this.particles.dust(x, e.feetY, 10);
+  }
+
+  /** Empty the arena and keep it empty. */
+  clearFoes() {
+    this.dev.waves = false;
+    this.enemies = [];
+    this.projectiles = [];
+    this.bench = [];
+    this.boss = this.duel = null;
+    this.bossActive = false;
+  }
+
+  setWaves(on: boolean) {
+    this.clearFoes();
+    this.dev.waves = on;
+    if (on) { this.spawnEnemies(); this.walkIn(); }
   }
 
   addHitbox(hb: Hitbox) { this.hitboxes.push(hb); }
@@ -109,11 +188,15 @@ export class World {
     setBoil(Math.floor(this.frame / T.boilFrames));
     this.hitboxes = [];
 
+    this.unlimited();
     this.player.update(this);
     for (const e of this.enemies) e.update(this);
     for (const p of this.projectiles) p.update(this);
-    this.actors = this.actors.filter((a) => a.update(this));
+    const acting = this.actors;
+    this.actors = []; // (one may leave another behind it: a ball, its smoke)
+    this.actors = [...acting.filter((a) => a.update(this)), ...this.actors];
     this.resolveHits();
+    this.unlimited();
     this.lastHitboxes = this.hitboxes;
 
     this.enemies = this.enemies.filter((e) => !e.removed);
@@ -124,6 +207,7 @@ export class World {
 
     this.ambient();
     this.checkBoss();
+    this.checkRematch();
     this.checkArea();
     if (this.victoryT > 0) this.victoryT++;
 
@@ -136,6 +220,48 @@ export class World {
     this.camera.updateShake(DT);
     this.flashA = Math.max(0, this.flashA - DT * 2.4);
     return true;
+  }
+
+  private unlimited() {
+    const p = this.player;
+    if (this.dev.stock) p.used = {};
+    if (this.dev.chakra) p.chakra = p.chakraGhost = T.maxChakra;
+    if (this.dev.health && p.state !== 'dead') p.hp = T.maxHp;
+  }
+
+  /** Is there smoke between these two places, or round either of them? */
+  veiled(a: Vec, b: Vec): boolean {
+    for (const { veil: v } of this.actors) {
+      if (!v || v.r <= 0) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, k = clamp(((v.x - a.x) * dx + (v.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      if (Math.hypot(a.x + dx * k - v.x, a.y + dy * k - v.y) < v.r * 0.85) return true;
+    }
+    return false;
+  }
+
+  /** Is anyone after him? Then there is no sitting down. */
+  get hunted(): boolean {
+    const p = this.player;
+    return this.enemies.some((e) => !e.dead && !e.passive && e.state !== 'idle' && !e.asleep && Math.abs(e.cx - p.cx) < 620 && Math.abs(e.cy - p.cy) < 300);
+  }
+
+  /** The mouse, as a place in the world. */
+  pointer(): Vec {
+    const cam = this.camera, s = window.innerHeight / cam.viewH;
+    return { x: cam.x + ((input.mouse.x - window.innerWidth / 2) / s) / cam.zoom, y: cam.y + (input.mouse.y / s - cam.viewH / 2) / cam.zoom };
+  }
+
+  /** He has rested: everything he carries is full again, this is where he will wake, and the foes are back at their posts. */
+  rest(at: RestFire) {
+    const p = this.player;
+    p.hp = p.hpGhost = T.maxHp;
+    p.chakra = T.maxChakra;
+    p.used = {};
+    for (const s of this.shrines) s.lit = s === at;
+    this.checkpoint = at.seat;
+    at.flare(this);
+    this.projectiles = [];
+    if (!this.level.waves || this.enemies.some((e) => !e.dead)) this.spawnEnemies(); // (a wave already beaten stays beaten)
   }
 
   private resolveHits() {
@@ -167,7 +293,8 @@ export class World {
     if (this.frame % 3 === 0) {
       this.particles.spawn({
         type: 'ash', x: cam.x + rand(-cam.viewW / 2, cam.viewW / 2), y: cam.y - cam.viewH / 2 - 4,
-        vx: rand(-12, 6), vy: rand(14, 30), life: rand(6, 10), size: rand(0.8, 1.8), color: 'rgba(60,48,40,0.45)',
+        vx: rand(-12, 6), vy: rand(14, 30), life: rand(6, 10), size: rand(0.8, 1.8),
+        color: !this.stage ? 'rgba(60,48,40,0.45)' : this.stage.motes[Math.random() < 0.6 ? 0 : 1],
       });
     }
     if (this.frame % 7 === 0) {
@@ -175,6 +302,32 @@ export class World {
         if (Math.abs(l.x - cam.x) < cam.viewW && Math.random() < 0.3) this.particles.embers(l.x, l.y + l.chain, 1, '#ffb066', 12);
       }
     }
+  }
+
+  /** An arena fills itself again: a breath after the last foe falls, the next ones walk in, but not while he is beside the fire. */
+  private checkRematch() {
+    const wait = this.level.rematch;
+    if (!wait || !this.dev.waves || this.player.state === 'dead') { this.quietT = 0; return; }
+    this.quietT = this.enemies.some((e) => !e.dead) ? 0 : this.quietT + 1;
+    if (this.shrines.some((s) => Math.abs(s.x - this.player.cx) < 130)) this.quietT = Math.min(this.quietT, wait - 70);
+    if (this.quietT < wait) return;
+    this.quietT = 0;
+    this.wave++;
+    this.spawnEnemies();
+    this.walkIn();
+    sfx.play('gate', 0.5);
+  }
+
+  /** Never on top of the player: a wave comes in at whichever end is further away. */
+  private walkIn() {
+    const { left, right } = this.level.stage ?? { left: 0, right: this.map.pxW };
+    this.enemies.forEach((e, i) => {
+      const x = this.player.cx < (left + right) / 2 ? right - 130 + i * 60 : left + 130 - i * 60;
+      e.x = e.px = x - e.w / 2;
+      e.spawnX = x;
+      e.facePlayer(this);
+      this.particles.dust(x, e.feetY, 10);
+    });
   }
 
   private checkBoss() {
@@ -218,6 +371,7 @@ export class World {
     this.bossDefeated = true;
     this.bossActive = false;
     this.map.gateLocked = false;
+    if (this.level.waves) return; // brought here by hand: no gate, no ending
     this.victoryT = 1;
     sfx.play('gate');
   }
@@ -226,10 +380,11 @@ export class World {
     const p = this.player;
     p.hp = T.maxHp;
     p.hpGhost = T.maxHp;
-    p.qi = Math.max(p.qi, 1);
+    p.used = {};
+    p.chakra = Math.max(p.chakra, 20);
     p.iframes = 60;
     p.skill = null;
-    p.counterWindow = 0;
+    p.flourish = 0;
     p.setState('normal');
     p.place(this.checkpoint.x, this.checkpoint.y);
     p.lastSafe = { x: p.x, y: p.y };
@@ -261,10 +416,18 @@ export class World {
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cx + cam.shakeX, -cy + cam.shakeY);
 
-    this.levelR.draw(ctx, v.x, v.y, v.w, v.h, DT);
-    this.levelR.drawGates(ctx, this.map.gateLocked, this.frame / 60);
+    if (this.stage) {
+      this.stage.drawFloor(ctx, cx, v);
+      if (this.bare) { ctx.restore(); return; }
+      for (const e of this.enemies) if (!e.dead) this.stage.shadow(ctx, lerp(e.px, e.x, alpha) + e.w / 2, e.feetY, e.w * 0.95);
+      const q = this.player;
+      this.stage.shadow(ctx, lerp(q.px, q.x, alpha) + q.w / 2, lerp(q.py, q.y, alpha) + q.h, 17);
+    } else {
+      this.levelR.draw(ctx, v.x, v.y, v.w, v.h, DT);
+      this.levelR.drawGates(ctx, this.map.gateLocked, this.frame / 60);
+    }
     this.particles.drawDecals(ctx);
-    for (const s of this.shrines) s.draw(ctx);
+    for (const s of this.shrines) s.draw(ctx, this);
     for (const a of this.anchors) a.draw(ctx, anchorState(this, a), this.frame / 60);
     drawSigns?.(ctx);
     for (const f of this.fx) if (!f.front) f.draw(ctx);

@@ -32,7 +32,7 @@ export class OniMonk extends Enemy {
     this.postureRegen = 7;
     this.deflectStagger = 0;
     this.guardSkill = 0;
-    this.qiDrop = 2;
+    this.chakraDrop = 40;
     this.stalkable = true;
   }
 
@@ -80,7 +80,6 @@ export class OniMonk extends Enemy {
         if (adx > 360 || p.state === 'dead') this.setState('idle');
         break;
       case 's1w':
-        if (this.t === 0) this.telegraph('s1w', 31);
         this.step(w, 30);
         if (this.t >= 30) this.setState('s1');
         break;
@@ -89,7 +88,6 @@ export class OniMonk extends Enemy {
         if (this.t >= 8) { this.newAttack(); this.setState('s2w'); }
         break;
       case 's2w':
-        if (this.t === 0) this.telegraph('s2w', 21);
         this.step(w, 20);
         if (this.t >= 20) this.setState('s2');
         break;
@@ -100,7 +98,6 @@ export class OniMonk extends Enemy {
       case 'crashW': {
         // the club goes all the way up and *hangs*: the delay is the test
         const hit = 46;
-        if (this.t === 0) this.telegraph('crashW', hit + 1);
         this.step(w, hit);
         if (this.t >= hit) this.setState('crash');
         break;
@@ -248,7 +245,6 @@ export class OniMonk extends Enemy {
       const k = 0.45 + i * 0.12;
       blob(ctx, h.x + d.x * 46 * k, h.y + d.y * 46 * k, 1.2, 1.2, 0, c('#8a7f6a'), 620 + i, 0.1, 6);
     }
-    if (s === 's1w' || s === 's2w' || s === 'crashW') this.drawCue(ctx, end.x, end.y);
     ctx.restore();
     ctx.restore();
   }

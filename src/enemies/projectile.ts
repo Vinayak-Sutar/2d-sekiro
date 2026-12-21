@@ -4,12 +4,13 @@ import { enemyHitsPlayer, playerHitsEnemy } from '../combat/damage';
 import { sfx } from '../core/audio';
 import { GOLD, INK, VERMILION, JADE, CREAM } from '../render/particles';
 import { Ring, StoneSpike } from '../render/fx';
-import { blob, stroke, poly } from '../render/inkBrush';
+import { blob, stroke } from '../render/inkBrush';
+import { drawFireball, explode, glow } from '../render/fire';
 import type { World } from '../world';
 import type { Enemy } from './enemy';
 
 const DT = 1 / 60;
-export type ProjKind = 'orb' | 'talisman' | 'jadeOrb' | 'shock' | 'shuriken';
+export type ProjKind = 'orb' | 'ember' | 'jadeOrb' | 'shock' | 'shuriken' | 'fireball';
 
 export class Projectile {
   dead = false;
@@ -49,6 +50,13 @@ export class Projectile {
     this.trail.unshift({ x: this.x, y: this.y });
     if (this.trail.length > 8) this.trail.pop();
 
+    if (this.kind === 'fireball') {
+      this.r = 7 + 10 * Math.min(1, this.age / 18); // it swells as it goes, and sinks to the height of a man's chest
+      this.y += Math.min(0.9, Math.max(0, this.gy - 27 - this.y) * 0.1);
+      if (this.age % 2 === 0) w.particles.embers(this.x - Math.sign(this.vx) * this.r, this.y, 2, Math.random() < 0.5 ? '#ff9a4a' : '#ffd257', 50);
+      if (this.age % 5 === 0) w.particles.dust(this.x, this.gy, 1, -Math.sign(this.vx));
+      for (const o of w.projectiles) if (o !== this && !o.dead && o.team === 'enemy' && o.kind !== 'shock' && overlap(this.rect(), o.rect())) o.burst(w, false); // it burns up what is thrown at it
+    }
     if (this.kind === 'shock') {
       const dir = Math.sign(this.vx);
       const ahead = this.x + dir * 8;
@@ -59,11 +67,11 @@ export class Projectile {
         w.fx.push(new StoneSpike(this.x, this.gy, 18 + Math.random() * 12, 0.45, '#1d2a25', '#ff7a55'));
       }
       if (this.age % 3 === 0) w.particles.stones(this.x, this.gy - 2, 1, '#2a3a33');
-    } else if (w.map.solidAt(this.x, this.y)) {
+    } else if (w.map.solidAt(this.x + (this.kind === 'fireball' ? Math.sign(this.vx) * this.r * 0.7 : 0), this.y)) {
       this.burst(w, true);
       return;
     }
-    if (this.kind === 'talisman' && this.age % 2 === 0) w.particles.embers(this.x, this.y, 1, '#ff9a4a', 30);
+    if (this.kind === 'ember' && this.age % 2 === 0) w.particles.embers(this.x, this.y, 1, '#ff9a4a', 30);
     if ((this.kind === 'orb' || this.kind === 'jadeOrb') && this.age % 3 === 0) w.particles.embers(this.x, this.y, 1, this.reflected ? GOLD : this.kind === 'orb' ? '#ff6a3a' : JADE, 20);
 
     // collisions
@@ -82,7 +90,9 @@ export class Projectile {
         if (e.dead || e.passive || this.hitSet.has(e)) continue;
         if (overlap(r, e.hurtbox())) {
           this.hitSet.add(e);
-          playerHitsEnemy(w, hitbox({ ...r, team: 'player', owner: w.player, hitSet: this.hitSet, damage: this.damage, kbx: Math.sign(this.vx) * 160, kby: -60, hitstop: 4, shake: 0.15, srcX: this.x - Math.sign(this.vx) * 20, kind: 'proj', qi: 0.1 }), e);
+          const ball = this.kind === 'fireball';
+          if (ball || this.kind === 'ember') e.ignite(ball ? 90 : 40);
+          playerHitsEnemy(w, hitbox({ ...r, team: 'player', owner: w.player, hitSet: this.hitSet, damage: this.damage, kbx: Math.sign(this.vx) * (ball ? 260 : 160), kby: ball ? -120 : -60, hitstop: ball ? 8 : 4, shake: 0.15, fire: ball ? 1 : this.kind === 'ember' ? 0.4 : undefined, srcX: this.x - Math.sign(this.vx) * 20, kind: 'proj', chakra: 0.1 }), e);
           if (this.pierce-- <= 0) { this.burst(w, true); return; }
         }
       }
@@ -107,19 +117,34 @@ export class Projectile {
   burst(w: World, loud: boolean) {
     if (this.dead) return;
     this.dead = true;
-    const col = this.kind === 'talisman' || this.reflected ? '#ff9a4a' : this.kind === 'jadeOrb' ? JADE : VERMILION;
+    if (this.kind === 'fireball') { this.blast(w); return; }
+    const col = this.kind === 'ember' || this.reflected ? '#ff9a4a' : this.kind === 'jadeOrb' ? JADE : VERMILION;
     w.particles.embers(this.x, this.y, 10, col, 120);
     w.particles.ink(this.x, this.y, -this.vx, -this.vy, 5, INK, 120);
     w.fx.push(new Ring(this.x, this.y, 2, 22, 0.25, col, 2.5));
     if (loud) sfx.play('boltBurst', 0.6);
-    if (this.kind === 'talisman') {
+    if (this.kind === 'ember') {
       // small explosion that can tag nearby enemies
       const set = this.hitSet;
-      w.addHitbox(hitbox({ x: this.x - 28, y: this.y - 28, w: 56, h: 56, team: 'player', owner: w.player, hitSet: set, damage: 10, kbx: Math.sign(this.vx) * 120, kby: -120, hitstop: 3, kind: 'proj', qi: 0.05 }));
+      w.addHitbox(hitbox({ x: this.x - 28, y: this.y - 28, w: 56, h: 56, team: 'player', owner: w.player, hitSet: set, damage: 10, kbx: Math.sign(this.vx) * 120, kby: -120, hitstop: 3, kind: 'proj', chakra: 0.05 }));
     }
   }
 
+  /** The fireball goes off: whoever is near is thrown back and set alight. */
+  private blast(w: World) {
+    const R = 46;
+    explode(w, this.x, this.y, this.gy, R);
+    for (const e of w.enemies) if (!e.dead && !e.passive && Math.hypot(e.cx - this.x, e.cy - this.y) < R + 12) e.ignite(90);
+    w.addHitbox(hitbox({ x: this.x - R, y: this.y - R, w: R * 2, h: R * 2, team: 'player', owner: w.player, hitSet: this.hitSet, damage: 40, fire: 1, kbx: Math.sign(this.vx) * 200, kby: -160, hitstop: 5, kind: 'proj', srcX: this.x - Math.sign(this.vx) * 20, chakra: 0 }));
+  }
+
   draw(ctx: CanvasRenderingContext2D) {
+    if (this.kind === 'fireball') {
+      const t = this.age / 60, dir = Math.sign(this.vx) || 1;
+      ctx.save(); ctx.translate(this.x, this.gy + 2); ctx.scale(1, 0.2); glow(ctx, 0, 0, this.r * 4.2, '255,150,60', 0.6); ctx.restore(); // its light on the ground
+      drawFireball(ctx, this.x, this.y, this.r, dir, t);
+      return;
+    }
     if (this.kind === 'shock') {
       // glowing crest of the wave
       ctx.save();
@@ -159,19 +184,7 @@ export class Projectile {
       ctx.restore();
       return;
     }
-    if (this.kind === 'talisman') {
-      const a = Math.atan2(this.vy, this.vx);
-      if (this.trail.length > 2) stroke(ctx, this.trail.slice(0, 6), 5, 0.5, 'rgba(255,140,60,0.55)', 3, 0.5, 0);
-      ctx.save();
-      ctx.translate(this.x, this.y);
-      ctx.rotate(a + Math.sin(this.age * 0.6) * 0.15);
-      poly(ctx, [{ x: -8, y: -4.5 }, { x: 8, y: -4 }, { x: 8.5, y: 4.2 }, { x: -7.5, y: 4.5 }], INK, 1, 0.3);
-      poly(ctx, [{ x: -7, y: -3.5 }, { x: 7, y: -3 }, { x: 7.5, y: 3.2 }, { x: -6.5, y: 3.5 }], '#f1e4c2', 2, 0.25);
-      stroke(ctx, [{ x: -4, y: -2 }, { x: 0, y: 1 }, { x: 4, y: -1.5 }], 1.4, 0.8, VERMILION, 3, 0.2, 0);
-      stroke(ctx, [{ x: -1, y: -2.5 }, { x: 0.5, y: 2.5 }], 1.2, 0.6, VERMILION, 4, 0.2, 0);
-      ctx.restore();
-      return;
-    }
+    if (this.kind === 'ember') { drawFireball(ctx, this.x, this.y, this.r, Math.sign(this.vx) || 1, this.age / 60); return; }
     const core = this.reflected ? GOLD : this.kind === 'orb' ? '#ff6a3a' : '#7fd4b8';
     if (this.trail.length > 2) stroke(ctx, this.trail, this.r * 1.6, 0.5, this.reflected ? 'rgba(232,176,74,0.5)' : this.kind === 'orb' ? 'rgba(200,55,45,0.45)' : 'rgba(95,174,149,0.45)', 5, 0.6, 0);
     ctx.save();

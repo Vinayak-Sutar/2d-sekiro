@@ -52,7 +52,7 @@ export class Kagero extends Ronin {
     this.vitalityMult = 0.4;
     this.guardSkill = 0.5;
     this.deflectSkill = 0.5;
-    this.qiDrop = 3;
+    this.chakraDrop = 60;
     this.stalkable = false; // he is waiting for you: no duel ends before it starts
     this.bodyScale = 1.12;
     this.reach = 1.2;
@@ -60,7 +60,6 @@ export class Kagero extends Ronin {
     this.robe = '#241a16';
     this.collar = '#c9b48a';
     this.cord = '#e0602a';
-    this.cueStates = ['c1w', 'c2w', 'c3w', 'cqw', 'c4w', 'c5w', 'feintW', 'upw'];
     this.setState('seated');
   }
 
@@ -207,7 +206,6 @@ export class Kagero extends Ronin {
       // ── the string: the Ronin's three cuts, optionally extended to five
       case 'c1w': {
         const hit = this.wl(24);
-        if (this.t === 0) this.telegraph('c1w', hit + 1);
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('c1');
         break;
@@ -218,7 +216,6 @@ export class Kagero extends Ronin {
         break;
       case 'c2w': {
         const hit = this.wl(14);
-        if (this.t === 0) this.telegraph('c2w', hit + 1);
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('c2');
         break;
@@ -235,7 +232,6 @@ export class Kagero extends Ronin {
         break;
       case 'c3w': {
         const hit = this.wl(this.delayed ? 44 : 22);
-        if (this.t === 0) this.telegraph('c3w', hit + 1);
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('c3');
         break;
@@ -249,7 +245,6 @@ export class Kagero extends Ronin {
         break;
       case 'c4w': {
         const hit = this.wl(12);
-        if (this.t === 0) this.telegraph('c4w', hit + 1);
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('c4');
         break;
@@ -261,7 +256,7 @@ export class Kagero extends Ronin {
       case 'c5w': {
         // the coil: a long held overhead, sometimes longer still
         const hit = this.wl(this.delayed ? 46 : 28);
-        if (this.t === 0) { this.telegraph('c5w', hit + 1); sfx.play('cloth', 0.7); }
+        if (this.t === 0) { sfx.play('cloth', 0.7); }
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('c5');
         break;
@@ -273,7 +268,6 @@ export class Kagero extends Ronin {
         break;
       case 'cqw': {
         const hit = this.wl(14);
-        if (this.t === 0) this.telegraph('cqw', hit + 1);
         this.facePlayer(w);
         this.windStep(w, hit);
         if (this.t >= hit) this.setState('cq');
@@ -285,7 +279,6 @@ export class Kagero extends Ronin {
         break;
       // ── feint: coils like the first cut, then hops back into a 危 thrust
       case 'feintW':
-        if (this.t === 0) this.telegraph('feintW', this.wl(24) + 1);
         this.vx = 0;
         if (this.t >= 13) {
           this.vx = -this.facing * 230;
@@ -326,7 +319,6 @@ export class Kagero extends Ronin {
         break;
       case 'upw': {
         const hit = 12;
-        if (this.t === 0) this.telegraph('upw', hit + 1);
         this.vx = 0;
         if (this.t >= hit) this.setState('up');
         break;
@@ -344,7 +336,7 @@ export class Kagero extends Ronin {
       // ── iai: sheathe, glint at the hilt, one flash-step draw cut across the room
       case 'iaiW': {
         const hit = this.wl(46);
-        if (this.t === 0) { this.telegraph('iaiW', hit + 1); sfx.play('sheathe'); this.facePlayer(w); }
+        if (this.t === 0) { sfx.play('sheathe'); this.facePlayer(w); }
         this.vx = 0;
         if (this.t >= hit) this.setState('iai');
         break;
@@ -417,7 +409,6 @@ export class Kagero extends Ronin {
     poly(ctx, [{ x: -12, y: -26 }, { x: 1, y: -34 }, { x: 15, y: -26 }, { x: 12, y: -24.5 }, { x: -9, y: -24.5 }], c('#2b221b'), 403, 0.45);
     stroke(ctx, [{ x: -13, y: -25.6 }, { x: 1, y: -26.4 }, { x: 16, y: -25.6 }], 1.4, 0.6, c('#c9a06a'), 404, 0.3, 0);
     blob(ctx, 1, -33.5, 1.4, 1.2, 0, c('#16120f'), 405);
-    if (s === 'iaiW') this.drawCue(ctx, -1, -10);
   }
 
   drawBody(ctx: CanvasRenderingContext2D, fx: number, fy: number, c: Col, w: World) {

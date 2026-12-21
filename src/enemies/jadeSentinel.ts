@@ -35,7 +35,7 @@ export class JadeSentinel extends Enemy {
     this.poiseMax = 99999;
     this.invuln = true;
     this.state = 'dormant';
-    this.qiDrop = 0;
+    this.chakraDrop = 0;
     this.vitalityMult = 0.6;
     this.postureMax = 200;
     this.postureRegen = 22;
@@ -171,7 +171,6 @@ export class JadeSentinel extends Enemy {
       case 'c1w':
         this.vx = 0;
         if (this.t < 6) this.facePlayer(w);
-        if (this.t === 0) this.telegraph('c1w', this.wl(22) + 1);
         if (this.t >= this.wl(22)) this.setState('c1');
         return;
       case 'c1':
@@ -181,7 +180,6 @@ export class JadeSentinel extends Enemy {
       case 'c2w':
         this.vx = 0;
         if (this.t < 4) this.facePlayer(w);
-        if (this.t === 0) this.telegraph('c2w', this.wl(16) + 1);
         if (this.t >= this.wl(16)) this.setState('c2');
         return;
       case 'c2':
@@ -302,6 +300,7 @@ export class JadeSentinel extends Enemy {
     else if (s === 'orbW' || s === 'orbs') { glaive = -1.2; lean = -0.1; }
     else if (s === 'recover') { glaive = 1.35; lean = 0.25; crouch = 3; }
     else if (s === 'stagger' || s === 'broken') { glaive = 1.6; lean = 0.6; crouch = 16; kneel = s === 'broken' ? 0.9 : 0.7; }
+    if (this.pin >= 0) { glaive = 0.35 * this.pin; lean = 0.5 + 0.15 * this.pin; crouch = 4 + 8 * this.pin; kneel = 0.3 * this.pin; }
     else if (s === 'guard') { glaive = -0.25; lean = -0.12; crouch = 4; }
     else if (s === 'roar') { glaive = -2.4; lean = -0.35; }
 
@@ -379,8 +378,6 @@ export class JadeSentinel extends Enemy {
       { x: head.x + gd.x * 8 + n.x * 1.2, y: head.y + gd.y * 8 + n.y * 1.2 },
     ], c('#e6f2ec'), 190, 0.2);
     blob(ctx, head.x, head.y, 2.6, 2.6, 0, c('#d9a441'), 191, 0.2, 8);
-    if (s === 'c1w' || s === 'c2w') this.drawCue(ctx, bt.x, bt.y);
-    else if (s === 'leapW' && t >= this.wl(8) && t <= this.wl(20)) this.drawGlint(ctx, bt.x, bt.y, 1 - Math.abs(t - this.wl(14)) / 6);
     ctx.restore();
     ctx.restore();
   }

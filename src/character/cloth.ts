@@ -115,11 +115,29 @@ export class Ribbon {
 
   reset(x: number, y: number) {
     this.pts = [];
-    for (let i = 0; i < this.n; i++) this.pts.push(mk(x - i * this.seg, y));
+    for (let i = 0; i < this.n; i++) this.pts.push(mk(x - i * this.seg * 0.3, y + i * this.seg * 0.95)); // hanging
+    this.vx = this.vy = 0;
   }
+
+  private vx = 0;
+  private vy = 0;
 
   update(anchor: Vec, air: Air, dt: number) {
     const SUB = 2, h = dt / SUB;
+    // When the body stops dead (end of a dash, a landing), real cloth is held back by the body and the
+    // air. Hand most of that sudden change on to the whole ribbon, so it swings on instead of exploding.
+    const ax0 = anchor.x - this.pts[0].x, ay0 = anchor.y - this.pts[0].y;
+    if (Math.hypot(ax0, ay0) > 60) { // teleported (respawn, a blink strike): carry the whole ribbon along
+      for (const p of this.pts) { p.x += ax0; p.px += ax0; p.y += ay0; p.py += ay0; }
+      this.vx = this.vy = 0;
+      return;
+    }
+    const jx = ax0 - this.vx, jy = ay0 - this.vy, jolt = Math.hypot(jx, jy);
+    if (jolt > 1.2 && jolt < 40) {
+      const k = 0.72 * (1 - 1.2 / jolt) / SUB;
+      for (let i = 1; i < this.n; i++) { this.pts[i].px -= jx * k; this.pts[i].py -= jy * k; }
+    }
+    this.vx = ax0; this.vy = ay0;
     for (let s = 0; s < SUB; s++) {
       const t = air.time + s * h;
       const p0 = this.pts[0];

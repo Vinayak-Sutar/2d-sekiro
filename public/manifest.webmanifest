@@ -1,7 +1,7 @@
 {
   "name": "Ink & Ember",
   "short_name": "Ink & Ember",
-  "description": "A hand-drawn ink, Sekiro-style 2D combat prototype.",
+  "description": "A 2D sword-fighting game of deflects and posture, set in an ancient Indian temple court.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

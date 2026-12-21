@@ -1,6 +1,6 @@
 import { rand, Vec, TAU } from '../core/math';
 
-export type PType = 'ink' | 'spark' | 'dust' | 'ember' | 'qi' | 'stone' | 'glow' | 'ash' | 'blood' | 'mist';
+export type PType = 'ink' | 'spark' | 'dust' | 'ember' | 'chakra' | 'stone' | 'glow' | 'ash' | 'blood' | 'mist';
 
 interface P {
   type: PType;
@@ -11,7 +11,7 @@ interface P {
 }
 
 const MAX = 1600;
-const ADDITIVE: Record<PType, boolean> = { ink: false, spark: true, dust: false, ember: true, qi: true, stone: false, glow: true, ash: false, blood: false, mist: false };
+const ADDITIVE: Record<PType, boolean> = { ink: false, spark: true, dust: false, ember: true, chakra: true, stone: false, glow: true, ash: false, blood: false, mist: false };
 
 /** A stain left where blood landed: an irregular blob that dries darker and fades. */
 interface Decal {
@@ -139,10 +139,10 @@ export class Particles {
     }
   }
 
-  qi(x: number, y: number, n: number, target: () => Vec) {
+  chakra(x: number, y: number, n: number, target: () => Vec) {
     for (let i = 0; i < n; i++) {
       const a = rand(0, TAU);
-      this.spawn({ type: 'qi', x, y, vx: Math.cos(a) * rand(80, 200), vy: Math.sin(a) * rand(80, 200), life: rand(0.6, 0.9), size: rand(1.2, 2.2), color: GOLD, drag: 0.9, target });
+      this.spawn({ type: 'chakra', x, y, vx: Math.cos(a) * rand(80, 200), vy: Math.sin(a) * rand(80, 200), life: rand(0.6, 0.9), size: rand(1.2, 2.2), color: '#5fe3e0', drag: 0.9, target });
     }
   }
 
@@ -214,7 +214,7 @@ export class Particles {
       switch (p.type) {
         case 'ink':
         case 'ember':
-        case 'qi': {
+        case 'chakra': {
           ctx.fillStyle = p.color;
           ctx.beginPath();
           ctx.arc(p.x, p.y, Math.max(0.2, p.size * (p.type === 'ink' ? 0.4 + 0.6 * k : 1)), 0, TAU);

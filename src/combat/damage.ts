@@ -43,7 +43,7 @@ export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
   const res = e.receiveHit(hb, w);
   const c = e.center();
   const dir = Math.sign(c.x - hb.srcX) || p.facing;
-  const heavy = hb.kind === 'heavy' || hb.kind === 'counter' || hb.kind === 'ripple' || hb.damage >= 20;
+  const heavy = hb.kind === 'heavy' || hb.kind === 'ripple' || hb.damage >= 20;
 
   if (res === 'hit') {
     w.time.stop(hb.hitstop);
@@ -87,17 +87,21 @@ export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
     }));
     if (e.bleeds) sfx.play(heavy ? 'heavyHit' : 'hit');
     else { sfx.play('clang', 0.5); sfx.play(heavy ? 'slam' : 'land', heavy ? 0.5 : 1.4); }
-    p.gainQi(hb.qi >= 0 ? hb.qi : T.qiPerHit);
+    p.gainChakra(hb.chakra >= 0 ? hb.chakra : T.chakraPerHit);
     input.rumble(heavy ? 110 : 50, heavy ? 0.5 : 0.25, heavy ? 0.6 : 0.15);
+    if (hb.kind === 'thrust') p.vx *= 0.2; // the point is in: stop on him
     // Hollow-Knight-style recoil keeps Sen from sliding into the target
     if ((hb.kind === 'slash' || hb.kind === 'heavy') && p.state === 'attack') p.vx -= dir * (p.onGround ? 70 : 110);
   } else if (res === 'blocked') {
     w.time.stop(4);
     w.camera.addTrauma(0.12);
-    w.particles.sparks(c.x - dir * 12, c.y, 12, GOLD, dir > 0 ? Math.PI : 0, 1.5, 380);
-    w.fx.push(new HitSpark(c.x - dir * 12, c.y, 15, 0.12, GOLD));
-    sfx.play('clang', 0.8);
-    if (hb.kind !== 'pogo') p.vx = -dir * 240;
+    if (e.wooden) { if (!hb.fire) sfx.play('wood', heavy ? 1 : 0.8); w.fx.push(new HitSpark(c.x - dir * 12, c.y, 13, 0.1, '#ffe9c0')); } // (the shield throws its own splinters)
+    else {
+      w.particles.sparks(c.x - dir * 12, c.y, 12, GOLD, dir > 0 ? Math.PI : 0, 1.5, 380);
+      w.fx.push(new HitSpark(c.x - dir * 12, c.y, 15, 0.12, GOLD));
+      sfx.play('clang', 0.8);
+    }
+    if (hb.kind !== 'pogo' && hb.kind !== 'proj') p.vx = -dir * 90; // pressed, not thrown: stay in the exchange
   } else if (res === 'deflected') {
     // the enemy turned Sen's blade: the price of swinging into a raised guard
     w.time.stop(7);

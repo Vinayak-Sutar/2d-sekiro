@@ -1,8 +1,11 @@
 // Importing a skill module registers it. Add new skills here.
+import './fireDart';
+import './fireball';
+import './roots';
+import './levitate';
+import './frost';
 import './earthRipple';
-import './emberBolt';
 import './risingFang';
-import './qiHeal';
-import './counterStrike';
+import '../tools';
 
 export { allSkills, skillFor, skillById } from './registry';

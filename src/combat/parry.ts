@@ -2,43 +2,44 @@ import { T } from '../tuning';
 import { sfx } from '../core/audio';
 import { input } from '../core/input';
 import { Hitbox } from './hitbox';
-import { BurstLines, HitSpark, Ring, TextPop } from '../render/fx';
-import { CREAM, GOLD, INK } from '../render/particles';
+import { HitSpark, Ring } from '../render/fx';
+import { CREAM, GOLD } from '../render/particles';
 import type { World } from '../world';
 import type { Enemy } from '../enemies/enemy';
 
 /**
- * Perfect parry: the core verb. Everything here exists to make that moment feel decisive:
- * freeze, slow motion, white flash, ink ring, speed lines, a bell-like clang and rumble.
+ * The deflect. It is a beat, not a set piece: a bright clink, a short freeze, a spray of sparks, and both
+ * fighters still in reach for the next blow. Strung together the bell climbs in pitch (see audio 'perfect'),
+ * so a long exchange plays as clink, clink, clink. Slow motion is kept for the things that end an exchange.
  */
 export function perfectParry(w: World, hb: Hitbox, dir: number) {
   const p = w.player;
-  const cx = p.cx - dir * 10, cy = p.cy - 6;
+  const cx = p.cx - dir * 13, cy = p.cy - 7;
   p.onPerfectParry(w, dir);
   p.addPosture(w, hb.damage * T.deflectPostureMult, false); // a deflect never breaks Sen
   w.time.stop(T.hitstopPerfect);
-  w.time.slowmo();
-  w.camera.addTrauma(0.32);
-  w.camera.kick(0.06);
-  w.screenFlash('#fff8e6', 0.4);
-  w.fx.push(new Ring(cx, cy, 6, 70, 0.35, CREAM, 5));
-  w.fx.push(new Ring(cx, cy, 4, 44, 0.3, INK, 3));
-  w.fx.push(new BurstLines(cx, cy, 16, 18, 90, 0.3, INK));
-  w.fx.push(new HitSpark(cx, cy, 26, 0.18, GOLD));
-  w.fx.push(new TextPop(p.cx, p.y - 10, 'Perfect', GOLD, 10, 0.7));
-  w.particles.sparks(cx, cy, 22, GOLD, 0, Math.PI * 2, 420);
-  w.particles.qi(cx, cy, 6, () => p.center());
+  w.camera.addTrauma(0.2);
+  w.camera.kick(0.025);
+  w.screenFlash('#fff8e6', 0.13);
+  w.fx.push(new Ring(cx, cy, 3, 24, 0.18, CREAM, 2));
+  w.fx.push(new HitSpark(cx, cy, 17, 0.13, GOLD));
+  w.fx.push(new HitSpark(cx, cy, 10, 0.09, '#ffffff'));
+  // the sparks leave along the blade, up one side and down the other
+  const up = p.deflectN % 2 ? -1 : 1;
+  w.particles.sparks(cx, cy, 15, GOLD, (dir > 0 ? Math.PI : 0) + up * dir * 0.7, 1.1, 460);
+  w.particles.sparks(cx, cy, 8, CREAM, (dir > 0 ? 0 : Math.PI) + up * dir * 0.7, 0.9, 300);
+  w.particles.chakra(cx, cy, 4, () => p.center());
   sfx.play('perfect');
-  input.rumble(140, 0.6, 1.0);
+  input.rumble(80, 0.5, 0.8);
   const owner = hb.owner as Enemy | null;
   if (owner && typeof (owner as Enemy).onParried === 'function' && hb.kind !== 'proj') owner.onParried(w, hb);
-  if (owner && hb.kind !== 'proj' && !owner.isBoss) owner.vx = -dir * 170;
+  if (owner && hb.kind !== 'proj' && !owner.isBoss) owner.vx = -dir * 80;
 }
 
 /** Imperfect block: chip damage, pushback, a duller clang. */
 export function blockHit(w: World, hb: Hitbox, dir: number) {
   const p = w.player;
-  p.onBlock(w, dir, hb.damage * T.blockPostureMult);
+  p.onBlock(w, dir, hb.damage * T.blockPostureMult * (hb.crush ?? 1));
   w.time.stop(4);
   w.camera.addTrauma(0.15);
   const cx = p.cx - dir * 9, cy = p.cy - 4;

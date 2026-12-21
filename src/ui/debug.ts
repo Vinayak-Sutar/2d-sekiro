@@ -40,6 +40,7 @@ export class Debug {
 
   toggle() {
     this.on = !this.on;
+    this.panel?.querySelectorAll('input').forEach((el) => { el.value = String((T as Record<string, number>)[el.dataset.k!]); }); // F2 may have changed some
     if (this.panel) this.panel.style.display = this.on ? 'block' : 'none';
   }
 
@@ -77,13 +78,13 @@ export class Debug {
       `state ${p.state}${p.skill ? ':' + p.skill.id : ''}${p.atk && p.state === 'attack' ? ':' + p.atk.name : ''}  t ${p.t}`,
       `pos ${p.x.toFixed(0)},${p.y.toFixed(0)}  v ${p.vx.toFixed(0)},${p.vy.toFixed(0)}`,
       `ground ${p.onGround}  coyote ${p.coyote}  cling ${p.clinging}(${p.clingT})  dash ${p.dashAvail}/${p.dashCD}`,
-      `hp ${p.hp.toFixed(0)}  qi ${p.qi.toFixed(2)}  iframes ${p.iframes}  counter ${p.counterWindow}`,
+      `hp ${p.hp.toFixed(0)}  chakra ${p.chakra.toFixed(2)}  iframes ${p.iframes}  hide ${p.hide.toFixed(1)}`,
       `enemies ${w.enemies.length}  proj ${w.projectiles.length}  particles ${w.particles.list.length}`,
-      `device ${input.lastDevice}  pad ${input.padId ? input.padId.slice(0, 40) : 'none'}`,
+      `device ${input.lastDevice}  pad ${input.pads.pad ? `${input.pads.pad.mapping || 'unknown layout'} ${input.pads.name}` : 'none'}`,
     ];
-    if (input.padId) {
-      const pressed = input.padButtons.map((b, i) => (b ? i : -1)).filter((i) => i >= 0).join(',');
-      lines.push(`pad buttons [${pressed}]  axes [${input.padAxes.join(', ')}]`);
+    if (input.pads.pad) {
+      const pressed = input.pads.buttons.map((b, i) => (b ? i : -1)).filter((i) => i >= 0).join(',');
+      lines.push(`pad buttons [${pressed}]  axes [${input.pads.axes.join(', ')}]`);
     }
     const x = 8, y0 = 50;
     ctx.fillStyle = 'rgba(14,12,11,0.75)';

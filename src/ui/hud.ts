@@ -2,8 +2,12 @@ import { T } from '../tuning';
 import { clamp } from '../core/math';
 import { input } from '../core/input';
 import { skillFor } from '../skills/registry';
-import type { SkillInput } from '../skills/skill';
+import type { SkillDef, SkillInput } from '../skills/skill';
+import { SLOTS, inSlot } from '../skills/slots';
+import { TOOLS, flask, toolAt } from '../tools/pouch';
+import { TINT, drawSpellIcon } from '../render/spellIcons';
 import { drawPromptLine } from './prompts';
+import { portrait } from './heroes';
 import type { World } from '../world';
 
 const FONT = '"Palatino Linotype", "Book Antiqua", Georgia, serif';
@@ -20,33 +24,56 @@ function brushBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
   ctx.fill();
 }
 
+/**
+ * Bottom left: the four spell slots with what they cost, the four tools and the flask with how many are left, and on a
+ * keyboard the two sword skills that have a key of their own. Dim when they can't be used.
+ */
+function drawSkills(ctx: CanvasRenderingContext2D, w: World, y: number) {
+  const p = w.player, pad = input.lastDevice === 'gamepad';
+  const disc = (def: SkillDef, x: number, r: number, key: string, lit: boolean) => {
+    const tool = def.stock !== undefined, n = tool ? p.left(def) : def.cost, ok = tool ? n > 0 : p.chakra >= def.cost, lack = p.lack.t > 0 && p.lack.id === def.id;
+    const cx = x + (lack ? Math.sin(p.lack.t * 2) * 1.6 : 0);
+    ctx.globalAlpha = ok || lack ? 1 : 0.42;
+    ctx.fillStyle = 'rgba(22,18,15,0.78)'; ctx.beginPath(); ctx.arc(cx, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = lack ? '#e0503a' : lit ? '#ffd98c' : ok ? TINT[def.id] ?? '#f1e4c2' : 'rgba(241,228,194,0.5)'; ctx.lineWidth = lit || lack ? 1.8 : 1; ctx.stroke();
+    drawSpellIcon(ctx, def.id, cx, y, r * 0.76);
+    const num = tool && w.dev.stock ? '∞' : `${n}`;
+    ctx.font = `bold ${tool ? 8 : 6.5}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.2; ctx.strokeStyle = '#16120f'; ctx.strokeText(num, cx + r * 0.8, y - r * 0.82);
+    ctx.fillStyle = !tool ? '#8ff0ea' : n > 0 ? '#f7e6c6' : '#ff7a5a'; ctx.fillText(num, cx + r * 0.8, y - r * 0.82);
+    drawPromptLine(ctx, x, y + r + 6.5, key, 6.5, '#f1e4c2');
+    if (lit) { ctx.font = `italic 7px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 2.4; ctx.strokeText(def.hud, x, y - r - 8); ctx.fillStyle = '#ffd98c'; ctx.fillText(def.hud, x, y - r - 8); }
+    ctx.globalAlpha = 1;
+  };
+  let x = 22;
+  const trigger = (a: string, gap: number) => { if (pad) { drawPromptLine(ctx, x - 4, y, a, 6.5, '#f1e4c2'); x += gap; } };
+  const spells = pad && input.held('magic'), tools = pad && input.held('tools');
+  trigger('{magic}', 20);
+  SLOTS.forEach((s, i) => { disc(inSlot(i), x, spells ? 12.2 : 11, `{${s}*}`, spells); x += 29; });
+  x += 5;
+  trigger('{tools}', 18);
+  TOOLS.forEach((s, i) => { const def = toolAt(i); if (def) disc(def, x, tools ? 10.8 : 9.5, `{${s}*}`, tools); x += 26; });
+  x += 5;
+  const drink = flask();
+  if (drink) { disc(drink, x, 10.5, '{heal}', false); x += 29; }
+  if (!pad) for (const [inp, key] of [['down', '{ripple}'], ['up', '{fang}']] as [SkillInput, string][]) {
+    const def = skillFor(inp);
+    if (def) { disc(def, x, 8, key, false); x += 22; }
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+
 export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, viewH: number) {
   const p = w.player;
 
-  // medallion: the straw hat, the dark under it, two red slits, pale linen
+  // medallion: whoever is being played
   ctx.fillStyle = '#16120f';
   ctx.beginPath(); ctx.arc(22, 24, 12.5, 0, Math.PI * 2); ctx.fill();
   ctx.save();
   ctx.beginPath(); ctx.arc(22, 24, 11, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = '#6f675c'; ctx.fillRect(10, 12, 24, 24);
-  ctx.fillStyle = '#17151a';                       // shoulders
-  ctx.beginPath(); ctx.ellipse(22, 38, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#bfae8d';                       // linen over the mouth and round the neck
-  ctx.beginPath(); ctx.ellipse(22, 33, 8.5, 5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillRect(17, 25, 10, 7);
-  ctx.strokeStyle = '#75684f'; ctx.lineWidth = 0.8;
-  ctx.beginPath(); ctx.moveTo(15, 31.5); ctx.quadraticCurveTo(22, 34.5, 29, 31); ctx.stroke();
-  ctx.fillStyle = '#0b090b'; ctx.fillRect(16.4, 21, 11.2, 5.4); // the dark under the hat
-  ctx.fillStyle = '#ff2a1c';                       // eyes
-  for (const s of [-1, 1]) {
-    ctx.beginPath(); ctx.moveTo(22 + s * 1.1, 25); ctx.lineTo(22 + s * 4.7, 23.1); ctx.lineTo(22 + s * 4.1, 25.1); ctx.closePath(); ctx.fill();
-  }
-  ctx.fillStyle = '#a88a55';                       // kasa
-  ctx.beginPath(); ctx.moveTo(9, 22.6); ctx.quadraticCurveTo(17, 18.5, 22, 12.4); ctx.quadraticCurveTo(27, 18.5, 35, 22.6); ctx.quadraticCurveTo(22, 21, 9, 22.6); ctx.fill();
-  ctx.strokeStyle = '#5e4a2c'; ctx.lineWidth = 0.5;
-  for (const x of [-7, -3.5, 0, 3.5, 7]) { ctx.beginPath(); ctx.moveTo(22 + x * 0.1, 13.5); ctx.lineTo(22 + x, 21.6); ctx.stroke(); }
+  ctx.drawImage(portrait(p.body.look), 10.5, 12.5, 23, 23);
   ctx.restore();
-  ctx.strokeStyle = '#8a7550'; ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#cfa04c'; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.arc(22, 24, 11.4, 0, Math.PI * 2); ctx.stroke();
 
   // health
@@ -55,59 +82,32 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
   brushBar(ctx, bx, by, bw * clamp(p.hpGhost / T.maxHp, 0, 1), bh, '#f1e4c2');
   brushBar(ctx, bx, by, bw * clamp(p.hp / T.maxHp, 0, 1), bh, p.hp / T.maxHp < 0.3 && w.frame % 30 < 15 ? '#e0503a' : '#c2352b');
 
-  // Qi pips
-  const shake = p.qiFail > 0 ? Math.sin(p.qiFail * 2) * 2 : 0;
-  for (let i = 0; i < T.maxQi; i++) {
-    const cx = bx + 6 + i * 15 + shake, cy = 32, r = 5;
-    const fillK = clamp(p.qi - i, 0, 1);
-    ctx.fillStyle = '#16120f';
-    ctx.beginPath(); ctx.arc(cx, cy, r + 1.5, 0, Math.PI * 2); ctx.fill();
-    if (fillK > 0) {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
-      ctx.fillStyle = fillK >= 1 ? '#e8b04a' : '#a07a32';
-      ctx.fillRect(cx - r, cy + r - 2 * r * fillK, 2 * r, 2 * r * fillK);
-      ctx.restore();
-      if (fillK >= 1) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const pulse = p.qiFlash > 0 && Math.floor(p.qi) - 1 === i ? 1 : 0.35;
-        const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, r * 2.4);
-        g.addColorStop(0, `rgba(255,200,100,${0.5 * pulse})`);
-        g.addColorStop(1, 'rgba(255,160,60,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(cx - r * 2.4, cy - r * 2.4, r * 4.8, r * 4.8);
-        ctx.restore();
-      }
-    }
-    if (p.qiFail > 0) {
-      ctx.strokeStyle = '#e0503a'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(cx, cy, r + 1.5, 0, Math.PI * 2); ctx.stroke();
-    }
+  // chakra: one bar under the health bar
+  const shake = p.chakraFail > 0 ? Math.sin(p.chakraFail * 2) * 2 : 0;
+  const qx = bx + shake, qy = 27, qw = 104, qh = 6, qk = clamp(p.chakra / T.maxChakra, 0, 1);
+  brushBar(ctx, qx - 2, qy - 2, qw + 4, qh + 4, p.chakraFail > 0 ? '#e0503a' : '#16120f');
+  if (p.chakraFail > 0) brushBar(ctx, qx - 0.8, qy - 0.8, qw + 1.6, qh + 1.6, '#16120f');
+  brushBar(ctx, qx, qy, qw * clamp(p.chakraGhost / T.maxChakra, 0, 1), qh, '#d8fbf6');
+  brushBar(ctx, qx, qy, qw * qk, qh, '#2fb3bb');
+  if (qk > 0.03) brushBar(ctx, qx + 1, qy + 0.9, qw * qk - 2.5, 1.5, '#8ff0ea'); // light along the top
+  const glow = Math.max(p.chakraFlash / 20, qk >= 1 ? 0.35 + 0.2 * Math.sin(w.frame * 0.08) : 0);
+  if (glow > 0 && qk > 0) { // brightens when it fills, and stays alight while full
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.45 * glow;
+    brushBar(ctx, qx, qy, qw * qk, qh, '#5fe3e0');
+    ctx.restore();
   }
 
-  // skill list (bottom-left)
-  const rows: [SkillInput, string][] = [['down', '{ripple}'], ['side', '{bolt}'], ['up', '{fang}'], ['heal', 'hold {heal}']];
-  const listLift = w.hudBoss ? 34 : 0; // stay clear of the boss bar
-  rows.forEach(([inp, keys], i) => {
-    if (input.lastDevice === 'touch') return; // the touch buttons already show skills and costs
-    const def = skillFor(inp);
-    if (!def) return;
-    const ok = p.qi >= def.cost;
-    const y = viewH - 50 - listLift + i * 12;
-    ctx.globalAlpha = ok ? 0.95 : 0.4;
-    ctx.fillStyle = 'rgba(22,18,15,0.55)';
-    ctx.fillRect(8, y - 6, 128, 11);
-    drawPromptLine(ctx, 72, y, `${keys}  ${def.name} · ${def.cost}`, 6.5, '#f1e4c2');
-    ctx.globalAlpha = 1;
-  });
-
-  // counter prompt
-  if (p.counterWindow > 0) {
-    ctx.globalAlpha = Math.min(1, p.counterWindow / 6);
-    drawPromptLine(ctx, viewW / 2, 52, '{attack}  Counter!', 10, '#e8b04a');
-    ctx.globalAlpha = 1;
+  if (w.dev.chakra || w.dev.health) { // lifted limits are said out loud, or they get forgotten
+    ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#16120f';
+    if (w.dev.health) { ctx.strokeText('∞', bx + bw + 6, by + 4); ctx.fillStyle = '#ff9a86'; ctx.fillText('∞', bx + bw + 6, by + 4); }
+    if (w.dev.chakra) { ctx.strokeText('∞', qx + qw + 6, qy + 3); ctx.fillStyle = '#8ff0ea'; ctx.fillText('∞', qx + qw + 6, qy + 3); }
+    ctx.textBaseline = 'alphabetic';
   }
+
+  if (input.lastDevice !== 'touch') drawSkills(ctx, w, viewH - 30 - (w.hudBoss ? 34 : 0)); // (the touch buttons show their own)
 
   // boss bar
   const b = w.hudBoss;

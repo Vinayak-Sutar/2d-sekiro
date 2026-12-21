@@ -1,7 +1,8 @@
 import { Rect, Vec } from '../core/math';
 import { TileMap, TILE } from '../physics/tilemap';
+import type { StageDef } from '../render/stage';
 
-export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero';
+export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait';
 export interface EntitySpawn {
   type: SpawnType; x: number; y: number;
   /** starts facing this way (default: left, toward the way in) */
@@ -23,6 +24,12 @@ export interface LevelDef {
   rooms: Rect[];
   areas: AreaDef[];
   arena: Rect;
+  /** a fighting-game stage: one flat floor with its own painted backdrop, instead of drawn tiles */
+  stage?: StageDef;
+  /** an arena's fights, in turn: each starts once the one before is won, and after the last it begins again */
+  waves?: EntitySpawn[][];
+  /** frames after the last foe falls before everyone takes their places again */
+  rematch?: number;
 }
 
 const W = 210, H = 36;
@@ -142,15 +149,15 @@ export function buildLevel01(): LevelDef {
     ],
     signs: [
       { x: tx(8), y: ty(27), text: '{left}{right} move  ·  {jump} jump (hold = higher)' },
-      { x: tx(17), y: ty(25.6), text: '{parry} as the blade glints = Deflect  ·  hold {parry} = Guard (costs posture)' },
+      { x: tx(17), y: ty(25.6), text: '{parry} as the blade lands = Deflect  ·  hold {parry} = Guard (costs posture)' },
       { x: tx(36), y: ty(24.8), text: 'Spamming {attack} into a guard gets deflected. Fill the posture bar, then {attack} = Deathblow' },
       { x: tx(27), y: ty(27), text: '{dash} dash: passes through attacks' },
-      { x: tx(46), y: ty(25.4), text: 'His back is turned. Hold {down} to sneak up, then {attack} = Silent Kill' },
+      { x: tx(46), y: ty(25.4), text: 'His back is turned. {down} = stealth, then creep up  ·  {attack} = Silent Kill' },
       { x: tx(83), y: ty(4.2), text: 'Red point = {dash} INTO it (Mikiri)  ·  Amber arc = {jump}, then {jump} again = Jump Kick' },
       { x: tx(51.5), y: ty(27.2), text: 'Cling to a wall, {jump} to kick to the other  ·  zig-zag up' },
       { x: tx(38.5), y: ty(20.9), text: 'Gold ring in reach: {hook} = grappling hook  ·  {jump} lets go' },
-      { x: tx(70), y: ty(7), text: '{ripple} Ripple  ·  {bolt} Bolt  ·  {fang} Fang  ·  hold {heal} heal' },
-      { x: tx(70), y: ty(4.2), text: 'After a Deflect, {attack} = Counter Strike  ·  mashing {parry} shrinks the window' },
+      { x: tx(70), y: ty(7), text: '{s1} {s2} spells  ·  {book} spell book  ·  {ripple} Ripple  ·  {fang} Fang  ·  {heal} drink' },
+      { x: tx(70), y: ty(4.2), text: 'Hold {attack} = thrust: runs through a raised guard or shield  ·  slow, and a duelist reads it twice' },
       { x: tx(97), y: ty(7.6), text: 'Below: a masterless blade waits. Learn his rhythm' },
       { x: tx(107.5), y: ty(5.6), text: 'Perfect-parry lantern fire to send it back' },
       { x: tx(102), y: ty(16.6), text: 'To leave: kick up the shaft' },

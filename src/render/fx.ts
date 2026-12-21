@@ -1,6 +1,7 @@
 import { TAU, easeOutCubic } from '../core/math';
 import { crescent, poly } from './inkBrush';
 import { drawMonkeySolid, Joints, Pose } from '../player/monkeyRig';
+import type { Look } from '../character/warrior';
 
 export interface Effect {
   front: boolean;
@@ -60,7 +61,7 @@ export class BurstLines extends Timed {
   }
 }
 
-/** Crescent brush-slash arc that fades (enemy swings, counter, big hits). */
+/** Crescent brush-slash arc that fades (enemy swings, big hits). */
 export class SlashArc extends Timed {
   constructor(public x: number, public y: number, public r: number, public a0: number, public a1: number,
     public th: number, life: number, public color: string, public edge = '#16120f', front = true) { super(life, front); }
@@ -114,12 +115,12 @@ export class TextPop extends Timed {
   }
 }
 
-/** Fading silhouette copy of Sen (dash, counter). */
+/** Fading silhouette copy of Sen (dash, jump kick). */
 export class Afterimage extends Timed {
-  constructor(public j: Joints, public p: Pose, public x: number, public y: number, public facing: number, public color: string, life = 0.22) { super(life, false); }
+  constructor(public j: Joints, public p: Pose, public x: number, public y: number, public facing: number, public color: string, life = 0.22, public look: Look = 'veer') { super(life, false); }
   draw(ctx: CanvasRenderingContext2D) {
     ctx.globalAlpha = 0.45 * (1 - this.k);
-    drawMonkeySolid(ctx, this.j, this.p, this.x, this.y, this.facing, this.color);
+    drawMonkeySolid(ctx, this.j, this.p, this.x, this.y, this.facing, this.color, this.look);
     ctx.globalAlpha = 1;
   }
 }

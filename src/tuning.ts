@@ -8,19 +8,22 @@ export const T = {
   // and a fall that is heavier than the rise (no floaty hang except a brief apex).
   runSpeed: 180,
   groundAccel: 1500,      // ~0.12 s to top speed
-  groundDecel: 2100,      // ~0.09 s to stop
-  airAccel: 950,          // turning around mid-air takes ~0.35 s
-  airDecel: 380,          // let go of the stick and the jump keeps its arc
+  groundDecel: 1750,      // ~0.1 s to stop
+  groundTurn: 2500,       // braking to run the other way: a hard plant, then off
+  airAccel: 1350,         // the air answers the stick: turning round takes ~0.25 s
+  airDecel: 620,          // let go and the drift settles, but the arc is kept
   gravity: 1550,          // rising
   fallGravityMult: 1.32,  // falling ≈ 2050
   maxFall: 500,
   fastFall: 700,
   jumpVel: 550,           // ≈ 3 tiles high, same reach as before
+  /** A second jump in the air: a somersault that can also turn the leap round. */
+  airJumps: 1,
+  airJumpVel: 500,        // ≈ 2.5 tiles more from wherever it is used
+  airJumpFrames: 22,      // length of the somersault
   /** Dropping further than this (px, from the top of the arc) is a hard landing: a few slowed frames. */
-  hardLandDrop: 170,
+  hardLandDrop: 230,
   hardLandFrames: 7,
-  /** Run-cycle stride in px (bigger = slower, longer steps). */
-  runStride: 58,
   jumpCutMult: 0.42,
   apexThreshold: 75,
   apexGravityMult: 0.5,
@@ -28,7 +31,7 @@ export const T = {
   jumpBufferFrames: 7,
   cornerCorrectPx: 6,
 
-  // ── Walls (shinobi grip) ─────────────────────────────────
+  // ── Walls ─────────────────────────────────
   wallClingFrames: 72,
   wallSlideSpeed: 90,
   wallSlideFastSpeed: 280,
@@ -58,13 +61,19 @@ export const T = {
   perfectParryMashedFrames: 5,
   /** A parry pressed within this many frames of a whiffed one counts as mashing. */
   parryMashFrames: 36,
-  /** Every parryable enemy attack: glint + windup sound exactly this many frames before contact. */
-  parryCueLead: 20,
   blockFrames: 24,
   parryWhiffRecovery: 15,
   parryBufferFrames: 4,
   blockDamageMult: 0.25,
-  counterWindowFrames: 24,
+  recoilFrames: 9,            // Sen's blade turned aside: short enough to deflect the answer
+  /** Hold attack this long (frames) and the cut becomes a thrust. Once drawn it can be held for a moment more. */
+  thrustHoldFrames: 12,
+  thrustKeepFrames: 30,
+  shieldStrength: 60,          // a hide shield (enemies/shield.ts): what a blow takes from it is its damage times one of these
+  shieldThrustMult: 3,         // a thrust: 22 x 3 = 66, through it in one
+  shieldCutMult: 0.5,          // cuts: 6.5, 6.5, 12 for a whole combination, so about eight
+  thrustPierceStagger: 34,    // a guard run through is open this long
+  thrustMemory: 260,          // a duelist reads a second thrust within this many frames and turns it aside
   pogoVel: 560,
   /** Air attack auto-becomes a down-strike when a lantern/spike is this close below the feet. */
   pogoAssistX: 36,
@@ -93,6 +102,8 @@ export const T = {
   mikiriUntil: 80,            // …until the thrust has passed (this is only a cap)
   mikiriReach: 88,            // a dash toward the thrust counters once Sen is this close to the enemy (px)
   mikiriPosture: 0.3,         // fraction of an enemy's max posture a Mikiri Counter deals
+  mikiriStomp: 7,             // the foot lands on the blade
+  mikiriFrames: 36,
   kickFrom: 6,                // the same for sweeps: jump, then jump (or attack) again = Jump Kick
   kickUntil: 84,
   kickReach: 96,              // how far Sen can spring onto the sweeper's head (px)
@@ -100,7 +111,9 @@ export const T = {
   jumpGraceFrames: 8,         // a sweep still passes under Sen this long after landing
 
   // ── Stealth ─────────────────────────────────────────────
-  sneakSpeed: 78,             // hold down to sneak: silent, and slower to be noticed
+  sneakSpeed: 92,             // moving in stealth
+  hideSight: 0.3,             // in stealth and still: how far foes see him (share of their usual range)
+  sneakSight: 0.5,            // in stealth and moving
   hearRange: 92,              // footsteps, dashes and swings carry this far
   backstabRange: 36,          // reach of the silent kill from behind (px, body to body)
   ambushMult: 1.6,            // damage of an ordinary hit on a foe that has not noticed Sen
@@ -108,20 +121,20 @@ export const T = {
   brokenFrames: 120,
   /** Damage multiplier when Sen is struck mid-swing (trading blows loses). */
   counterHitMult: 1.4,
+  sweepPosture: 12,           // what a cut at the ankles costs a foe too heavy to fall
   enemyPostureDelay: 50,
 
   hitstopLight: 5,
   hitstopHeavy: 9,
-  hitstopPerfect: 7,
-  hitstopCounter: 9,
+  hitstopPerfect: 4,          // a tick, not a pause: the rhythm must not break
   hitstopHurt: 6,
   slowmoScale: 0.3,
   slowmoSeconds: 0.25,
 
   maxHp: 100,
-  maxQi: 5,
-  qiPerHit: 0.25,
-  qiPerPerfect: 1,
+  maxChakra: 100,
+  chakraPerHit: 5,
+  chakraPerPerfect: 20,
   hurtIFrames: 60,
 
   // ── Animation ───────────────────────────────────────────

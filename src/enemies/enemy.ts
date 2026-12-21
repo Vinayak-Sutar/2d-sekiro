@@ -1,20 +1,28 @@
-import { Rect, Vec, approach, clamp } from '../core/math';
+import { drawFlames, glow } from '../render/fire';
+import type { Looks } from '../character/looks';
+import { Hold, HoldKind, drawHold, shatter } from '../render/holds';
+import { Rect, Vec, approach, clamp, rand } from '../core/math';
 import { Body, lineOfSight, moveX, moveY, onGround, MOVE_LAND } from '../physics/collide';
 import { Hitbox, Perilous, hitbox } from '../combat/hitbox';
 import { sfx } from '../core/audio';
 import { INK, VERMILION, GOLD } from '../render/particles';
-import { Ring } from '../render/fx';
+import { Ring, TextPop } from '../render/fx';
 import { T } from '../tuning';
 import { drawPromptLine } from '../ui/prompts';
 import { drawPerilBadge, drawPerilGround, perilCap, perilRgb } from '../ui/perilCue';
 import type { World } from '../world';
 
 export const DT = 1 / 60;
+const SWORD = new Set(['slash', 'heavy', 'pogo', 'thrust', 'sweep']);
 export type HitResult = 'hit' | 'blocked' | 'deflected' | 'immune' | 'pogo';
 
 /** Colour helper used by enemy drawing: everything turns pale during the hit flash. */
 export type Col = (c: string) => string;
 
+/**
+ * Reading an attack: nothing flashes. Every blow can be blocked and deflected unless it is announced as
+ * perilous, and its timing is told by the body alone, so each enemy must move in a way that can be learnt.
+ */
 export abstract class Enemy implements Body {
   vx = 0; vy = 0;
   px: number; py: number;
@@ -24,6 +32,10 @@ export abstract class Enemy implements Body {
   t = 0;
   hp: number;
   flash = 0;
+  /** frames he is still alight */
+  burnT = 0;
+  /** what he guards with is wood and hide, not iron: it knocks and splinters where iron would ring */
+  wooden = false;
   dead = false;
   removed = false;
   deathT = 0;
@@ -39,15 +51,6 @@ export abstract class Enemy implements Body {
   /** Down-strikes bounce off it, and air attacks above it auto-aim down. */
   pogoTarget = false;
   atkSet = new Set<unknown>();
-  /**
-   * Parry telegraph. While in \`cueState\`, the attack lands at frame \`cueHit\`. Every parryable attack in
-   * the game follows one rule: glint + windup sound exactly T.parryCueLead frames before contact, and a
-   * ring that closes on the blade at the moment of contact. Learn the beat once, parry anything.
-   */
-  cueState = '';
-  cueHit = 0;
-  cueLead = 20;
-
   // ── Posture (Sekiro) ──
   posture = 0;
   postureMax = 50;
@@ -77,6 +80,8 @@ export abstract class Enemy implements Body {
   kickTaken = false;
   /** Health damage taken from ordinary hits. Duelists shrug off chip: win by posture, not by trading. */
   vitalityMult = 1;
+  /** Above 0: falls to exactly this many sword hits, whichever cuts they are (skills still count by damage). */
+  swordHits = 0;
   /** Scales the share of posture a Mikiri or jump-kick takes (bosses shrug off more). */
   answerPostureMult = 1;
   /** Duelists keep their vitality resistance while merely staggered (only a broken stance bares them). */
@@ -96,11 +101,28 @@ export abstract class Enemy implements Body {
   posted = false;
   /** Raise the peril / posture marks above tall heads and hats. */
   markLift = 0;
+  /** Frames since Sen stepped past his thrust (0 = not pinned): weapon held to the ground under Sen's foot. */
+  pinT = 0;
+  /** held fast by a spell: rooted, frozen, or up in the air. `len` frames, then let go (or dropped) */
+  held: Hold | null = null;
+  /** each hold in a row lasts less than the one before; he forgets one every 10 s */
+  private holdWear = 0;
+  /** frames left of groping about in smoke, with no idea where anyone is */
+  dazed = 0;
+  /** frames in which he will not lose sight again: he has just been struck, and knows where from */
+  private wise = 0;
+  /** 1 = a heel has just come down on him; springs back to 0. */
+  crush = 0;
+  /** When Sen last thrust at him: a duelist reads the second one. */
+  private thrustSeen = -9999;
   name = 'Enemy';
+  /** his own looks, if his type rolls them (character/looks): he is drawn at his own height and build */
+  looks: Looks | null = null;
   /** Flesh and blood (false for constructs: posts, lanterns, the bronze Sentinel). */
   bleeds = true;
-  qiDrop = 0.5;
-  readonly spawnX: number;
+  chakraDrop = 10;
+  /** his post: patrols keep to it */
+  spawnX: number;
   readonly spawnY: number;
 
   constructor(feetX: number, feetY: number, public w: number, public h: number, public maxHp: number) {
@@ -122,6 +144,7 @@ export abstract class Enemy implements Body {
   setState(s: string) {
     this.state = s; this.t = 0; this.fresh = true;
     if (s === 'idle') this.alert = 0;
+    if (s !== 'stagger' && s !== 'broken') this.pinT = 0;
     if (this.perilous && this.perilousT < 900) {
       this.perilHops++;
       // an interrupted or finished attack stops being perilous at once (a sweep keeps a moment for a late kick)
@@ -136,11 +159,24 @@ export abstract class Enemy implements Body {
   }
 
   // ───────────────────────── awareness
+  /** How far the weapon has been stamped down: 0 = still level, 1 = flat on the ground, -1 = not pinned. */
+  protected get pin(): number {
+    if (this.pinT <= 0 || this.pinT > 46) return -1;
+    const k = clamp((this.pinT - T.mikiriStomp) / 3, 0, 1);
+    return k * k * (3 - 2 * k);
+  }
+
   /** Has not noticed Sen: open to a silent kill from behind or above. */
   get unaware(): boolean { return this.stalkable && !this.dead && this.state === 'idle'; }
+  get asleep(): boolean { return !this.dead && this.held?.kind === 'sleep'; }
+  /** Too big to be put out for long, or to be killed in his sleep. */
+  get mighty(): boolean { return this.isBoss || this.maxHp >= 120; }
+  /** The state his body shows: a sleeper hangs on his knees like one whose stance is broken. */
+  protected get mien(): string { return this.asleep ? 'broken' : this.state; }
 
   /** Clear view of Sen (both ways of facing). */
   private hasView(w: World): boolean {
+    if (w.veiled({ x: this.cx, y: this.cy }, { x: w.player.cx, y: w.player.cy })) return false;
     return lineOfSight(w.map, { x: this.cx, y: this.y + 8 }, { x: w.player.cx, y: w.player.cy });
   }
 
@@ -155,10 +191,11 @@ export abstract class Enemy implements Body {
     const dx = p.cx - this.cx, adx = Math.abs(dx);
     const front = Math.sign(dx) === this.facing;
     let rate = 0;
+    if (p.hidden) range *= Math.abs(p.vx) > 20 ? T.sneakSight : T.hideSight; // a shadow among shadows
     if (front && adx < range && this.distY(w) < dy && this.hasView(w)) {
       const near = 1 - adx / range;
       rate = (0.026 + 0.16 * near * near) * (p.sneaking ? 0.5 : 1);
-    } else if (adx < T.hearRange && this.distY(w) < 56) {
+    } else if (!p.hidden && adx < T.hearRange && this.distY(w) < 56) {
       const loud = p.state === 'attack' || p.state === 'skill' || p.state === 'dash';
       if (loud) rate = 0.03;
       else if (p.onGround && Math.abs(p.vx) > 110) rate = 0.02;
@@ -179,8 +216,52 @@ export abstract class Enemy implements Body {
 
   /** Something gave Sen away (a blow, a shot): into the fight at once. */
   notice(w: World) {
+    this.dazed = 0;
+    this.wise = 70;
     this.alarm(w);
     this.setState(this.recoverState());
+  }
+
+  /**
+   * Smoke: whatever he was doing, he loses whoever he was doing it to. He stays facing the way he was, lost, and
+   * that is the point: you go round him. One who can't be crept up on is only shaken by it.
+   */
+  loseSight(w: World, frames: number) {
+    if (this.dead || this.passive || this.invuln || this.held || !this.bleeds || this.wise > 0 || this.seized > 0) return;
+    if (!this.stalkable) { if (this.dazed <= 0 && this.gravity && this.state !== 'broken') this.stagger(50); this.dazed = frames; return; }
+    if (['broken', 'stagger', 'down', 'flinch'].includes(this.state)) return;
+    if (this.state !== 'idle') {
+      this.perilousT = this.noticeT = 999;
+      this.setState('idle');
+      this.vx = 0;
+      w.fx.push(new TextPop(this.cx, this.y - 10, '?', '#e9d9b4', 13, 0.8));
+    }
+    this.alert = 0;
+    this.dazed = Math.max(this.dazed, frames);
+  }
+
+  /** Coughing, an arm before his eyes, swaying where he stands. He never turns round: he doesn't know which way to. */
+  private grope() {
+    this.vx = 0; this.alert = 0;
+    const c = Math.floor(this.t + Math.abs(this.spawnX) * 0.37) % 84;
+    if (this.gravity) this.vx = Math.sin((c / 84) * Math.PI * 2) * 12;
+    if (c === 40) sfx.play('cough', 0.7);
+  }
+
+  /** The sleep dart. Returns false if it did nothing. Any blow wakes him; left alone he comes to by himself, remembering nothing. */
+  drowse(w: World, frames: number): boolean {
+    if (this.dead || this.passive || this.invuln || !this.bleeds || this.state === 'roar' || this.state === 'broken') return false;
+    const len = Math.round(frames * (this.mighty ? 0.6 : 1) * Math.pow(0.6, this.holdWear));
+    if (len < 60) return false;
+    this.holdWear += 1;
+    this.barsT = 0;
+    this.setState('stagger');
+    this.staggerFrames = 16;
+    this.perilousT = 999;
+    this.vx = 0;
+    this.dazed = 0;
+    this.held = { kind: 'sleep', t: 0, len, y: this.feetY, seed: rand(0, 100), drop: false };
+    return true;
   }
 
   /** Idle routine: stand, look the other way, stroll a little, and repeat. Walks home if it strayed. */
@@ -207,6 +288,9 @@ export abstract class Enemy implements Body {
   update(w: World) {
     this.px = this.x; this.py = this.y;
     if (this.flash > 0) this.flash--;
+    if (this.burnT > 0 && --this.burnT % 4 === 0) w.particles.embers(this.cx, this.cy, 1, '#ff9a4a', 40);
+    if (this.pinT > 0) this.pinT++;
+    this.crush *= 0.86;
     if (this.dead) {
       this.deathT++;
       this.vx *= 0.9;
@@ -216,15 +300,79 @@ export abstract class Enemy implements Body {
     }
     this.fresh = false;
     if (this.seized > 0) { this.seized--; this.vx = 0; this.physics(w); return; }
+    if (this.holdWear > 0) this.holdWear = Math.max(0, this.holdWear - 1 / 600);
+    if (this.held) { this.tickHold(w); return; }
     this.tickPosture(w);
     this.tickLost(w);
     this.noticeT++;
+    if (this.dazed > 0) this.dazed--;
+    if (this.wise > 0) this.wise--;
     if (this.state === 'broken') this.vx *= 0.85;
     else if (this.state === 'guard' && !this.ownGuardState) this.guardThink(w);
+    else if (this.dazed > 0 && this.unaware) this.grope();
     else this.think(w);
-    if (this.state === this.cueState && this.t === this.cueHit - this.cueLead) sfx.play('windup');
     this.physics(w);
     if (!this.fresh) this.t++;
+  }
+
+  /**
+   * Caught by a spell that holds. It breaks off whatever he was doing, even behind a raised guard.
+   * Returns false if it did not take: out of reach, not yet in the fight, or too used to it by now.
+   */
+  snare(w: World, kind: HoldKind, frames: number, damage: number): boolean {
+    if (this.dead || this.passive || this.invuln || (kind === 'root' && !(this.gravity && this.grounded))) return false;
+    const p = w.player;
+    const res = this.receiveHit(hitbox({ ...this.hurtbox(), team: 'player', owner: p, hitSet: new Set(), damage, kind: 'ripple', srcX: p.cx, chakra: 0 }), w);
+    if (res === 'immune' || this.dead) return false;
+    const len = Math.round(frames * (this.isBoss ? 0.6 : 1) * Math.pow(0.6, this.holdWear));
+    if (len < 36 || this.state === 'roar') { w.fx.push(new TextPop(this.cx, this.y - 10, 'Resisted', '#e9d9b4', 8, 0.7)); return false; }
+    this.holdWear += 1;
+    if (this.state !== 'broken') { this.setState('stagger'); this.staggerFrames = 16; }
+    this.vx = 0;
+    this.held = { kind, t: 0, len, y: this.held?.kind === 'lift' ? this.held.y : this.feetY, seed: rand(0, 100), drop: false };
+    return true;
+  }
+
+  /** Held: he neither thinks nor steadies himself, and only a broken stance goes on running out. */
+  private tickHold(w: World) {
+    const h = this.held!;
+    h.t++;
+    this.barsT++;
+    this.hitStreak = this.blockStreak = 0;
+    if (this.state === 'broken' && ++this.t >= this.brokenLen()) { this.posture = this.postureMax * 0.5; this.postureT = 0; this.setState('stagger'); }
+    if (h.kind !== 'lift') {
+      this.vx = 0;
+      this.physics(w);
+      if (h.t >= h.len) this.letGo(w);
+      return;
+    }
+    if (!h.drop) {
+      const up = h.y - 36 + Math.sin(h.t * 0.07 + h.seed) * 2.2;
+      this.vy = 0; this.vx *= 0.86; this.grounded = false;
+      moveY(w.map, this, (up - this.feetY) * 0.13 * Math.min(1, h.t / 16)); // (slow to leave the ground)
+      moveX(w.map, this, this.vx * DT);
+      if (h.t % 5 === 0) w.particles.spawn({ type: 'chakra', x: this.cx + rand(-this.w, this.w), y: h.y - 2, vx: 0, vy: rand(-70, -40), life: 0.6, size: rand(0.8, 1.7), color: '#b9a2ff', drag: 0.99 });
+      if (h.t >= h.len) { h.drop = true; this.vy = 60; }
+      return;
+    }
+    this.physics(w);
+    if (this.grounded || !this.gravity || h.t > h.len + 90) this.letGo(w);
+  }
+
+  private letGo(w: World) {
+    const h = this.held!;
+    this.held = null;
+    if (h.kind === 'frost') shatter(w, this.cx, this.feetY, this.w, this.h);
+    if (h.kind === 'sleep') { if (this.stalkable) { this.setState('idle'); this.alert = 0.3; return; } this.setState('stagger'); }
+    if (h.kind === 'root') { sfx.play('cloth', 0.8); w.particles.dust(this.cx, this.feetY, 5); }
+    if (this.state === 'stagger') { this.t = 0; this.staggerFrames = h.kind === 'lift' ? 34 : 16; }
+    if (h.kind === 'lift' && this.gravity) { // dropped like a sack
+      sfx.play('slam', 0.6);
+      w.camera.addTrauma(0.2);
+      w.particles.dust(this.cx, this.feetY, 10);
+      this.crush = 0.8;
+      this.addPosture(w, 14);
+    }
   }
 
   physics(w: World) {
@@ -250,6 +398,10 @@ export abstract class Enemy implements Body {
   abstract think(w: World): void;
   abstract drawBody(ctx: CanvasRenderingContext2D, fx: number, fy: number, c: Col, w: World): void;
 
+  /** Does he carry a shield, and is it turned to what comes from there? */
+  covers(_srcX: number): boolean { return false; }
+  ignite(frames: number) { this.burnT = Math.max(this.burnT, frames); }
+
   facePlayer(w: World) { this.facing = w.player.cx < this.cx ? -1 : 1; }
   distX(w: World) { return Math.abs(w.player.cx - this.cx); }
   distY(w: World) { return Math.abs((w.player.y + w.player.h) - this.feetY); }
@@ -262,37 +414,6 @@ export abstract class Enemy implements Body {
   }
 
   newAttack() { this.atkSet = new Set(); }
-
-  /** Declare that the windup state \`state\` lands its blow at frame \`hitT\`. */
-  telegraph(state: string, hitT: number) {
-    this.cueState = state;
-    this.cueHit = hitT;
-    this.cueLead = Math.max(6, Math.min(T.parryCueLead, hitT - 2));
-  }
-
-  /** 0..1 progress from the cue to contact, or -1 outside the cue. */
-  cueProgress(): number {
-    if (this.state !== this.cueState) return -1;
-    const toHit = this.cueHit - this.t;
-    if (toHit > this.cueLead || toHit < 0) return -1;
-    return 1 - toHit / this.cueLead;
-  }
-
-  /** Glint flare + closing timing ring at the blade tip (call inside drawBody, in its local space). */
-  drawCue(ctx: CanvasRenderingContext2D, x: number, y: number) {
-    const k = this.cueProgress();
-    if (k < 0) return;
-    this.drawGlint(ctx, x, y, Math.max(0, 1 - k * 2.4) * 1.15);
-    const r = 4 + 22 * (1 - k);
-    ctx.save();
-    ctx.globalAlpha = 0.25 + 0.6 * k;
-    ctx.strokeStyle = '#fff1d6';
-    ctx.lineWidth = 0.8 + 1.4 * k;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
 
   /** Called when Sen perfect-deflects one of our attacks. Deflects are how posture is won. */
   onParried(w: World, hb?: Hitbox) {
@@ -394,9 +515,24 @@ export abstract class Enemy implements Body {
   receiveHit(hb: Hitbox, w: World): HitResult {
     if (this.dead || this.invuln) return 'immune';
     this.barsT = 0;
-    const ambush = this.unaware;
+    const ambush = this.unaware || this.asleep;
+    if (this.asleep) this.held = null;
     // Guard / deflect: hits from the front, in a neutral state, against an enemy that knows how.
     // Each hit in a quick flurry raises the odds, so spam meets a wall and then a deflect.
+    // a thrust goes through a raised guard, once: the stance is torn open. A duelist is ready for the next.
+    if (hb.kind === 'thrust' && this.canGuard() && Math.sign(hb.srcX - this.cx) === this.facing) {
+      const read = this.deflectSkill > 0.3 && w.frame - this.thrustSeen < T.thrustMemory;
+      this.thrustSeen = w.frame;
+      if (read) {
+        this.onDeflectSen(w);
+        return 'deflected';
+      }
+      w.fx.push(new TextPop(this.cx, this.y - 8, 'Guard pierced', GOLD, 9, 0.8));
+      w.particles.sparks(this.cx + this.facing * 8, this.cy - 4, 14, GOLD, 0, Math.PI * 2, 340);
+      sfx.play('guardBreak', 0.6);
+      this.addPosture(w, hb.damage * 1.1);
+      if (this.state !== 'broken') this.stagger(T.thrustPierceStagger);
+    }
     const guardable = hb.kind === 'slash' || hb.kind === 'heavy' || hb.kind === 'spin';
     const fromFront = Math.sign(hb.srcX - this.cx) === this.facing || Math.abs(hb.srcX - this.cx) < 4;
     if (guardable && fromFront && this.canGuard()) {
@@ -419,12 +555,14 @@ export abstract class Enemy implements Body {
     }
     this.hitStreak++;
     this.hitStreakT = 0;
-    const mult = this.state === 'stagger' || this.state === 'broken' ? 1.5 : ambush ? T.ambushMult : 1;
+    const mult = ambush ? T.ambushMult : this.state === 'stagger' || this.state === 'broken' ? 1.5 : 1;
     if (ambush) this.notice(w);
     const bare = this.state === 'broken' || (this.state === 'stagger' && !this.staggerKeepsVitality);
-    this.hp -= hb.damage * mult * (bare ? 1 : this.vitalityMult);
+    const bySword = this.swordHits > 0 && SWORD.has(hb.kind);
+    this.hp -= bySword ? this.maxHp / this.swordHits + 0.01 : hb.damage * mult * (bare ? 1 : this.vitalityMult);
     if (hb.kind !== 'pogo' || this.state !== 'broken') this.addPosture(w, hb.damage * T.hitPostureMult);
     this.flash = 6;
+    if (this.held?.kind === 'frost') w.particles.sparks(this.cx, this.cy, 7, '#dff6ff', 0, Math.PI * 2, 260);
     const kb = 1 - this.kbResist;
     this.vx = hb.kbx * kb;
     if (this.gravity && hb.kby < 0) this.vy = hb.kby * kb;
@@ -435,12 +573,18 @@ export abstract class Enemy implements Body {
       this.poise = 0;
       this.onPoiseBreak(w);
     }
+    if (hb.kind === 'sweep' && !this.dead) this.onSwept(w);
     return 'hit';
   }
+
+  /** Cut at the ankles. Most keep their feet and only lose some balance. */
+  onSwept(w: World) { this.addPosture(w, T.sweepPosture); }
 
   onPoiseBreak(_w: World) { this.setState('flinch'); }
 
   die(w: World) {
+    if (this.held?.kind === 'frost') shatter(w, this.cx, this.feetY, this.w, this.h);
+    this.held = null;
     this.dead = true;
     this.deathT = 0;
     this.hp = 0;
@@ -458,9 +602,9 @@ export abstract class Enemy implements Body {
     }
     w.fx.push(new Ring(c.x, c.y, 6, 60, 0.4, '#16120f', 4));
     w.camera.addTrauma(0.25);
-    if (this.qiDrop > 0) {
-      w.particles.qi(c.x, c.y, 8, () => w.player.center());
-      w.player.gainQi(this.qiDrop);
+    if (this.chakraDrop > 0) {
+      w.particles.chakra(c.x, c.y, 8, () => w.player.center());
+      w.player.gainChakra(this.chakraDrop);
     }
   }
 
@@ -468,6 +612,7 @@ export abstract class Enemy implements Body {
     const ix = (this.px - this.x) * (1 - alpha), iy = (this.py - this.y) * (1 - alpha);
     const fx = this.cx + ix, fy = this.feetY + iy;
     const flashing = this.flash > 0 && this.flash % 2 === 0;
+    const L = this.looks, sized = L ? (fn: () => void) => { ctx.save(); ctx.translate(fx, fy); ctx.scale(L.broad, L.tall); ctx.translate(-fx, -fy); fn(); ctx.restore(); } : (fn: () => void) => fn();
     const c: Col = flashing ? () => '#fbf4e2' : (col) => col;
     if (this.dead) {
       ctx.globalAlpha = Math.max(0, 1 - this.deathT / 45);
@@ -475,15 +620,33 @@ export abstract class Enemy implements Body {
       ctx.translate(fx, fy);
       ctx.scale(1 + this.deathT * 0.004, 1 - this.deathT * 0.01);
       ctx.translate(-fx, -fy);
-      this.drawBody(ctx, fx, fy, () => INK, w);
+      sized(() => this.drawBody(ctx, fx, fy, () => INK, w));
       ctx.restore();
+      this.drawBurning(ctx, fx, fy, w);
       ctx.globalAlpha = 1;
       return;
     }
     drawPerilGround(ctx, this, fx, fy);
-    this.drawBody(ctx, fx, fy, c, w);
+    const h = this.held, was = this.state;
+    this.state = this.mien; // (the older foes are drawn straight from their state)
+    if (h) drawHold(ctx, h, fx, fy, this.w, this.h, false);
+    if (h?.kind === 'lift') { // turning slowly, with nothing to stand on
+      const on = Math.min(1, h.t / 20) * (h.drop ? 0.4 : 1);
+      ctx.save();
+      ctx.translate(fx, fy - this.h * 0.5); ctx.rotate(on * (-0.2 * this.facing + 0.09 * Math.sin(h.t * 0.045 + h.seed))); ctx.translate(-fx, -(fy - this.h * 0.5));
+      sized(() => this.drawBody(ctx, fx, fy, c, w));
+      ctx.restore();
+    } else if (this.crush > 0.02) {
+      ctx.save();
+      ctx.translate(fx, fy); ctx.scale(1 + 0.16 * this.crush, 1 - 0.3 * this.crush); ctx.translate(-fx, -fy);
+      sized(() => this.drawBody(ctx, fx, fy, c, w));
+      ctx.restore();
+    } else sized(() => this.drawBody(ctx, fx, fy, c, w));
+    this.state = was;
+    if (h) drawHold(ctx, h, fx, fy, this.w, this.h, true);
+    this.drawBurning(ctx, fx, fy, w);
     this.drawSekiroMarks(ctx, fx, this.y + iy - this.markLift, w);
-    if (this.state === 'stagger') {
+    if (this.state === 'stagger' && !h) {
       // spinning stagger sparks over the head
       const tt = w.frame * 0.15;
       for (let i = 0; i < 3; i++) {
@@ -494,6 +657,17 @@ export abstract class Enemy implements Body {
         ctx.fill();
       }
     }
+  }
+
+  private drawBurning(ctx: CanvasRenderingContext2D, fx: number, fy: number, w: World) {
+    if (this.burnT <= 0) return;
+    const k = Math.min(1, this.burnT / 40), t = w.frame / 60;
+    glow(ctx, fx, fy - this.h * 0.5, this.h * 0.9, '255,140,50', 0.35 * k);
+    ctx.save();
+    ctx.globalAlpha *= 0.85;
+    drawFlames(ctx, fx, fy + 1, this.w * 1.1, this.h * 0.55, t, 1, k);
+    drawFlames(ctx, fx - 2, fy - this.h * 0.5, this.w * 0.7, this.h * 0.42, t + 3, 4, k * 0.8);
+    ctx.restore();
   }
 
   /** Unaware: a "?" that fills as it grows suspicious, and the silent-kill mark when Sen is in place. "!" on notice. */
@@ -512,7 +686,7 @@ export abstract class Enemy implements Body {
       ctx.fillStyle = '#ff3b26'; ctx.fillText('!', 0, 0);
       ctx.restore();
     }
-    if (!this.unaware) return;
+    if (!this.unaware && !this.asleep) return;
     const open = w.player.findSilentKill(w) === this;
     if (this.alert > 0.03) {
       ctx.save();
@@ -607,22 +781,6 @@ export abstract class Enemy implements Body {
     g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g;
     ctx.fillRect(fx - r, fy - this.h / 2 - r, r * 2, r * 2);
-    ctx.restore();
-  }
-
-  /** Glint telegraph star (parryable attack incoming). */
-  drawGlint(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, color = '#fff6d8') {
-    if (k <= 0) return;
-    const s = 9 * k;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(x - s, y); ctx.lineTo(x - s * 0.15, y - s * 0.15); ctx.lineTo(x, y - s);
-    ctx.lineTo(x + s * 0.15, y - s * 0.15); ctx.lineTo(x + s, y); ctx.lineTo(x + s * 0.15, y + s * 0.15);
-    ctx.lineTo(x, y + s); ctx.lineTo(x - s * 0.15, y + s * 0.15);
-    ctx.closePath();
-    ctx.fill();
     ctx.restore();
   }
 }

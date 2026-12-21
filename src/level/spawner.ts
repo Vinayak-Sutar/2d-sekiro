@@ -10,6 +10,10 @@ import { Spearman } from '../enemies/spearman';
 import { Shadow } from '../enemies/shadow';
 import { OniMonk } from '../enemies/oniMonk';
 import { Kagero } from '../enemies/kagero';
+import { Dvarapala } from '../enemies/dvarapala';
+import { Padati } from '../enemies/padati';
+import { Gadadhar } from '../enemies/gadadhar';
+import { Dhalait } from '../enemies/dhalait';
 import type { EntitySpawn } from './level01';
 import type { World } from '../world';
 
@@ -33,5 +37,9 @@ function make(s: EntitySpawn, w: World): Enemy {
     case 'shadow': return new Shadow(s.x, s.y);
     case 'oni': return new OniMonk(s.x, s.y);
     case 'kagero': return new Kagero(s.x, s.y);
+    case 'dvarapala': return new Dvarapala(s.x, s.y);
+    case 'padati': return new Padati(s.x, s.y);
+    case 'gada': return new Gadadhar(s.x, s.y);
+    case 'dhalait': return new Dhalait(s.x, s.y);
   }
 }
