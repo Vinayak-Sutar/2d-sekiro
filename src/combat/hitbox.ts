@@ -27,6 +27,8 @@ export interface Hitbox {
   perilous?: Perilous;
   /** World x of the attack's source (used for parry/knockback direction). */
   srcX: number;
+  /** Which way it travels (a unit vector), for a shot: one falling steeply from above needs the high guard. */
+  from?: { x: number; y: number };
   onHit?: (target: unknown, w: World) => void;
 }
 

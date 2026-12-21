@@ -1,5 +1,6 @@
 import { TAU, clamp, easeOutCubic, rand } from '../core/math';
 import { sfx } from '../core/audio';
+import type { SfxName } from '../core/audio';
 import { input } from '../core/input';
 import { CustomFx, Ring } from './fx';
 import type { World } from '../world';
@@ -10,6 +11,9 @@ import type { World } from '../world';
  */
 type C = CanvasRenderingContext2D;
 export const FIRE = ['#b3260f', '#ee5a18', '#ff9a28', '#ffd257', '#fff6c8'];
+/** how a blast looks: its five colours, its glow, and how loud it is */
+export type BlastLook = { pal: string[]; rgb: string; ember: string; spark: string; ring: string; flash: string | null; trauma: number; sound: SfxName; smoke: boolean };
+const FIRE_LOOK: BlastLook = { pal: FIRE, rgb: '255,150,60', ember: '#ffb04a', spark: '#ffe3a0', ring: '#ffe9b0', flash: '#ffb35c', trauma: 0.55, sound: 'fireBoom', smoke: true };
 
 /** A closed soft outline through points. */
 function soft(c: C, pts: [number, number][]) {
@@ -32,8 +36,8 @@ export function glow(c: C, x: number, y: number, r: number, rgb: string, a: numb
 }
 
 /** The great fireball: a rolling heart of light with its flames torn back behind it. */
-export function drawFireball(c: C, x: number, y: number, r: number, dir: number, t: number) {
-  glow(c, x, y, r * 3.6, '255,140,50', 0.55);
+export function drawFireball(c: C, x: number, y: number, r: number, dir: number, t: number, pal: string[] = FIRE, rgb = '255,140,50') {
+  glow(c, x, y, r * 3.6, rgb, 0.55);
   c.save();
   c.translate(x, y); c.scale(dir, 1);
   const size = [1.16, 1, 0.82, 0.62, 0.4], N = 44;
@@ -44,13 +48,13 @@ export function drawFireball(c: C, x: number, y: number, r: number, dir: number,
       const q = r * size[L] * (1 + 0.045 * Math.sin(a * 5 - t * 19 + L) + 0.03 * Math.sin(a * 11 + t * 27) + Math.pow(back, 1.4) * (0.3 + 1.1 * lick) * (1 - L * 0.13));
       pts.push([at + Math.cos(a) * q, Math.sin(a) * q * (1 - 0.22 * back) - back * back * r * 0.16]);
     }
-    c.fillStyle = FIRE[L];
+    c.fillStyle = pal[L];
     soft(c, pts);
   }
   c.lineCap = 'round'; // it turns as it goes
   for (let i = 0; i < 4; i++) {
     const a = t * 11 + (i / 4) * TAU, q = r * (0.46 + 0.2 * (i % 2));
-    c.strokeStyle = i % 2 ? FIRE[1] : FIRE[2]; c.lineWidth = r * 0.085; c.globalAlpha = 0.75;
+    c.strokeStyle = i % 2 ? pal[1] : pal[2]; c.lineWidth = r * 0.085; c.globalAlpha = 0.75;
     c.beginPath(); c.arc(r * 0.12, 0, q, a, a + 1.15); c.stroke();
   }
   c.restore();
@@ -96,16 +100,17 @@ export function drawBreath(c: C, x: number, y: number, dir: number, len: number,
 }
 
 /** It bursts: lobes of flame thrown out, a ring of air, smoke going up, and the ground left burning. */
-export function explode(w: World, x: number, y: number, ground: number | null, r = 46) {
+export function explode(w: World, x: number, y: number, ground: number | null, r = 46, look: BlastLook = FIRE_LOOK) {
   const lobes = Array.from({ length: 15 }, (_, i) => ({ a: (i / 15) * TAU + rand(-0.2, 0.2), d: rand(0.35, 1), s: rand(0.3, 0.56), wait: rand(0, 0.14), seed: rand(0, 9) }));
-  sfx.play('fireBoom');
-  w.camera.addTrauma(0.55);
-  w.camera.kick(0.04);
-  w.screenFlash('#ffb35c', 0.3);
-  input.rumble(260, 0.7, 1);
-  w.particles.embers(x, y, 34, '#ffb04a', 190);
-  w.particles.sparks(x, y, 18, '#ffe3a0', 0, TAU, 420);
-  w.fx.push(new CustomFx(1.3, (c, k) => { // smoke, behind the fire
+  const FIRE = look.pal;
+  sfx.play(look.sound);
+  w.camera.addTrauma(look.trauma);
+  w.camera.kick(0.04 * look.trauma / 0.55);
+  if (look.flash) w.screenFlash(look.flash, 0.3);
+  input.rumble(260, 0.7 * look.trauma / 0.55, look.trauma / 0.55);
+  w.particles.embers(x, y, Math.round(34 * r / 46), look.ember, 190);
+  w.particles.sparks(x, y, 18, look.spark, 0, TAU, 420);
+  if (look.smoke) w.fx.push(new CustomFx(1.3, (c, k) => { // smoke, behind the fire
     c.fillStyle = '#3a322c';
     for (const l of lobes) {
       const e = easeOutCubic(k), q = r * l.s * (0.5 + 0.7 * e);
@@ -115,7 +120,7 @@ export function explode(w: World, x: number, y: number, ground: number | null, r
     c.globalAlpha = 1;
   }, false));
   w.fx.push(new CustomFx(0.6, (c, k) => {
-    glow(c, x, y, r * (1.6 + k), '255,150,60', 0.75 * (1 - k));
+    glow(c, x, y, r * (1.6 + k), look.rgb, 0.75 * (1 - k));
     const set = k < 0.14 ? [2, 3, 4] : k < 0.5 ? [0, 2, 3] : [0, 1, 2];
     set.forEach((col, L) => {
       c.fillStyle = FIRE[col];
@@ -131,7 +136,7 @@ export function explode(w: World, x: number, y: number, ground: number | null, r
     });
     if (k < 0.16) { c.fillStyle = '#fffdf0'; c.beginPath(); c.arc(x, y, r * 0.8 * (1 - k / 0.16), 0, TAU); c.fill(); }
   }));
-  w.fx.push(new Ring(x, y, r * 0.3, r * 1.9, 0.34, '#ffe9b0', 4));
+  w.fx.push(new Ring(x, y, r * 0.3, r * 1.9, 0.34, look.ring, 4));
   if (ground === null) return;
   const seed = rand(0, 9);
   w.fx.push(new CustomFx(3.4, (c, k) => { // scorched earth

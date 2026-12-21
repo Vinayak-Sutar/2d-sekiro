@@ -14,26 +14,26 @@ import type { StageArt, StageDef } from './stage';
  *
  * Sheets are drawn with x = 0 at the middle of the clearing and y = 0 on the ground line, up is minus.
  */
-type C = CanvasRenderingContext2D;
-type Tones = [dark: string, mid: string, lite: string];
+export type C = CanvasRenderingContext2D;
+export type Tones = [dark: string, mid: string, lite: string];
 
 /** How far each sheet reaches: to either side, above the ground line and below it. */
 const HALF = 690, UP = 470, DOWN = 60;
 
 // ───────────────────────────────────────────── colour
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const blend = (a: string, b: string, k: number) => { const p = rgb(a), q = rgb(b); return `#${p.map((v, i) => Math.round(lerp(v, q[i], k)).toString(16).padStart(2, '0')).join('')}`; };
-const MIST = '#cfe3ad';
+export const blend = (a: string, b: string, k: number) => { const p = rgb(a), q = rgb(b); return `#${p.map((v, i) => Math.round(lerp(v, q[i], k)).toString(16).padStart(2, '0')).join('')}`; };
+export const MIST = '#cfe3ad';
 /** The greens of a distance: `k` = 0 right here, 1 lost in the mist. */
-const tones = (k: number, warm = 0): Tones => [
+export const tones = (k: number, warm = 0): Tones => [
   blend(blend('#0f2b26', '#1c3a20', warm), MIST, k), blend(blend('#235038', '#3c6a2f', warm), MIST, k * 0.94), blend(blend('#5c8f45', '#93ad48', warm), MIST, k * 0.86),
 ];
 
 /** A little random generator of its own for each thing painted, so nothing changes when something else does. */
-const dice = (seed: number) => { let i = 0; return (a = 0, b = 1) => a + hash2(seed, ++i) * (b - a); };
+export const dice = (seed: number) => { let i = 0; return (a = 0, b = 1) => a + hash2(seed, ++i) * (b - a); };
 
 // ───────────────────────────────────────────── leaves and trees
-function leaf(c: C, x: number, y: number, len: number, w: number, a: number) {
+export function leaf(c: C, x: number, y: number, len: number, w: number, a: number) {
   const ux = Math.cos(a), uy = Math.sin(a), mx = x + ux * len * 0.42, my = y + uy * len * 0.42;
   c.moveTo(x, y);
   c.quadraticCurveTo(mx - uy * w, my + ux * w, x + ux * len, y + uy * len);
@@ -41,7 +41,7 @@ function leaf(c: C, x: number, y: number, len: number, w: number, a: number) {
 }
 
 /** A mass of leaves: a dark heart, then leaves in three tones, the lit ones on the side of the light. */
-function foliage(c: C, seed: number, x: number, y: number, rx: number, ry: number, t: Tones, size: number, dense = 1) {
+export function foliage(c: C, seed: number, x: number, y: number, rx: number, ry: number, t: Tones, size: number, dense = 1) {
   const r = dice(seed);
   c.fillStyle = t[0];
   c.beginPath();
@@ -69,7 +69,7 @@ function foliage(c: C, seed: number, x: number, y: number, rx: number, ry: numbe
 }
 
 /** A frond: a bending rib with leaflets down both sides, long in the middle and short at the tip. */
-function frond(c: C, x: number, y: number, len: number, a: number, droop: number, col: string, width = 0.3, gap = 0.055) {
+export function frond(c: C, x: number, y: number, len: number, a: number, droop: number, col: string, width = 0.3, gap = 0.055) {
   c.fillStyle = col;
   c.beginPath();
   let px = x, py = y;
@@ -86,7 +86,7 @@ function frond(c: C, x: number, y: number, len: number, a: number, droop: number
   c.beginPath(); rib.forEach(([u, v], i) => (i ? c.lineTo(u, v) : c.moveTo(u, v))); c.stroke();
 }
 
-function fern(c: C, seed: number, x: number, y: number, size: number, t: Tones, n = 9) {
+export function fern(c: C, seed: number, x: number, y: number, size: number, t: Tones, n = 9) {
   const r = dice(seed);
   for (let tone = 0; tone < 3; tone++) for (let i = 0; i < n * [1, 0.8, 0.5][tone]; i++) {
     const k = r(-1, 1), a = -Math.PI / 2 + k * 1.15;
@@ -95,7 +95,7 @@ function fern(c: C, seed: number, x: number, y: number, size: number, t: Tones, 
 }
 
 /** The broad, split leaf of a banana plant. */
-function paddle(c: C, seed: number, x: number, y: number, len: number, a: number, droop: number, t: Tones) {
+export function paddle(c: C, seed: number, x: number, y: number, len: number, a: number, droop: number, t: Tones) {
   const r = dice(seed), N = 14, rib: [number, number, number][] = [];
   let px = x, py = y;
   for (let i = 0; i <= N; i++) { const q = a + droop * Math.pow(i / N, 1.6); rib.push([px, py, q]); px += (Math.cos(q) * len) / N; py += (Math.sin(q) * len) / N; }
@@ -114,7 +114,7 @@ function paddle(c: C, seed: number, x: number, y: number, len: number, a: number
   c.beginPath(); rib.forEach(([u, v], i) => (i ? c.lineTo(u, v) : c.moveTo(u, v))); c.stroke();
 }
 
-function palm(c: C, seed: number, x: number, y: number, h: number, lean: number, t: Tones) {
+export function palm(c: C, seed: number, x: number, y: number, h: number, lean: number, t: Tones) {
   const r = dice(seed), w = h * 0.028, top = { x: x + lean, y: y - h };
   c.fillStyle = t[0];
   c.beginPath(); c.moveTo(x - w * 1.5, y);
@@ -127,7 +127,7 @@ function palm(c: C, seed: number, x: number, y: number, h: number, lean: number,
 }
 
 /** A great trunk: spreading roots, a lit edge, the grain of the bark, moss on the side of the light. */
-function trunk(c: C, seed: number, x: number, y: number, w: number, h: number, lean: number, t: Tones, lit: string, roots = 1) {
+export function trunk(c: C, seed: number, x: number, y: number, w: number, h: number, lean: number, t: Tones, lit: string, roots = 1) {
   const r = dice(seed), W = w / 2, X = (k: number) => x + lean * k + Math.sin(k * 3.1 + seed) * w * 0.14; // k: 0 at the ground, 1 at the top
   const half = (k: number) => W * (1 - 0.26 * k + 0.95 * roots * Math.exp(-k * h / (w * 0.5)));
   const N = 22;
@@ -162,7 +162,7 @@ function trunk(c: C, seed: number, x: number, y: number, w: number, h: number, l
 }
 
 /** A creeper hung between two points, with leaves along it. */
-function creeper(c: C, seed: number, x0: number, y0: number, x1: number, y1: number, sag: number, t: Tones, size = 4) {
+export function creeper(c: C, seed: number, x0: number, y0: number, x1: number, y1: number, sag: number, t: Tones, size = 4) {
   const r = dice(seed), at = (k: number): [number, number] => [lerp(x0, x1, k), lerp(y0, y1, k) + 4 * sag * k * (1 - k)];
   c.strokeStyle = t[0]; c.lineWidth = size * 0.34; c.lineCap = 'round';
   c.beginPath(); for (let i = 0; i <= 20; i++) { const [u, v] = at(i / 20); i ? c.lineTo(u, v) : c.moveTo(u, v); } c.stroke();
@@ -236,7 +236,7 @@ function post(c: C, seed: number, x: number, y: number, h: number, lean: number,
 }
 
 /** A flower of five petals. */
-function flower(c: C, x: number, y: number, r: number, petal: string, heart: string, turn: number) {
+export function flower(c: C, x: number, y: number, r: number, petal: string, heart: string, turn: number) {
   c.fillStyle = petal; c.beginPath();
   for (let i = 0; i < 5; i++) leaf(c, x, y, r, r * 0.5, turn + (i / 5) * Math.PI * 2);
   c.fill();

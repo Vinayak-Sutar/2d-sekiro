@@ -10,6 +10,8 @@ import { Spearman } from '../enemies/spearman';
 import { Shadow } from '../enemies/shadow';
 import { OniMonk } from '../enemies/oniMonk';
 import { Kagero } from '../enemies/kagero';
+import { Vrika } from '../enemies/vrika';
+import { Meghanada } from '../enemies/meghanada';
 import { Dvarapala } from '../enemies/dvarapala';
 import { Padati } from '../enemies/padati';
 import { Gadadhar } from '../enemies/gadadhar';
@@ -37,6 +39,8 @@ function make(s: EntitySpawn, w: World): Enemy {
     case 'shadow': return new Shadow(s.x, s.y);
     case 'oni': return new OniMonk(s.x, s.y);
     case 'kagero': return new Kagero(s.x, s.y);
+    case 'vrika': return new Vrika(s.x, s.y);
+    case 'meghanada': return new Meghanada(s.x, s.y);
     case 'dvarapala': return new Dvarapala(s.x, s.y);
     case 'padati': return new Padati(s.x, s.y);
     case 'gada': return new Gadadhar(s.x, s.y);

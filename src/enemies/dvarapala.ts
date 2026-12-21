@@ -1,4 +1,5 @@
 import { Vec, clamp, easeInOut, easeOutCubic, rand, vadd, vmul, vsub } from '../core/math';
+import { FALLEN } from '../combat/kills';
 import { sfx } from '../core/audio';
 import type { Hitbox } from '../combat/hitbox';
 import { SlashArc } from '../render/fx';
@@ -169,6 +170,8 @@ export class Dvarapala extends Enemy {
   constructor(x: number, y: number) {
     super(x, y, 24, 54, 180);
     this.name = 'Dvarapala';
+    this.killName = 'dvarapala';
+    this.killScale = SCALE;
     this.poiseMax = 99999;
     this.kbResist = 0.75;
     this.vitalityMult = 0.5;
@@ -230,7 +233,7 @@ export class Dvarapala extends Enemy {
 
   update(w: World) {
     super.update(w);
-    if (!this.dead) this.animate();
+    if (!this.dead || this.fell) this.animate();
   }
 
   think(w: World) {
@@ -297,14 +300,14 @@ export class Dvarapala extends Enemy {
   private animate() {
     this.clock++;
     this.jolt *= 0.84;
-    const s = this.mien, held = this.seized > 0;
+    const s = this.dead ? 'dead' : this.mien, sl = !this.dead && this.slain?.kill.foe ? this.slain : null, held = !this.dead && (this.seized > 0 || !!this.slain);
     const afoot = !held && (s === 'stance' || s === 'idle');
-    const key = held ? 'held' : s === 'blow' ? `blow:${this.idx}:${this.string[this.idx]}` : afoot ? 'afoot' : s;
+    const key = sl ? 'slain' : held ? 'held' : s === 'blow' ? `blow:${this.idx}:${this.string[this.idx]}` : afoot ? 'afoot' : s;
     if (key !== this.key) {
       this.key = key;
       this.from = this.pose;
       this.blend = 0;
-      this.blendLen = s === 'stagger' || s === 'guard' ? 4 : s === 'broken' ? 14 : afoot ? 12 : 6;
+      this.blendLen = sl ? 7 : s === 'dead' ? 22 : s === 'stagger' || s === 'guard' ? 4 : s === 'broken' ? 14 : afoot ? 12 : 6;
     }
     let target: Pose;
     if (afoot) {
@@ -319,7 +322,7 @@ export class Dvarapala extends Enemy {
       if (this.dazed > 0) choke(target, this.clock);
     } else {
       this.gait.release();
-      target = held ? drawing([SEIZED], 0, this.lead)
+      target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : s === 'dead' ? FALLEN[this.fell ?? 'face'] : held ? drawing([SEIZED], 0, this.lead)
         : s === 'blow' ? drawing(this.current.keys, this.timeline(), this.lead)
         : s === 'guard' ? drawing([BLOCK], 0, this.lead) : s === 'stagger' ? drawing([REEL], 0, this.lead) : drawing([BROKEN], 0, this.lead);
     }

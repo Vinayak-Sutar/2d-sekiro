@@ -4,6 +4,7 @@ import { IDLE, Key, Pose, mixPose, pose, track } from './monkeyRig';
 import { ATTACKS, DRIVE, attackPose } from './combat';
 import { READY_HIP, READY_LIFT } from '../character/gait';
 import type { Player } from './player';
+import { drawing } from '../enemies/keyed';
 
 /**
  * Picks Sen's pose for the current state.
@@ -126,6 +127,17 @@ export const GUARD = pose({
  * Deflects come in three shapes, taken in turn, so a string of them reads as a string: beat it up and away,
  * turn it down past the knee, catch it on the upright blade. Each ends in the guard, ready for the next.
  */
+/** the high guard: the blade held flat over the head, edge up, the eyes on what falls */
+export const HIGH_GUARD = pose({
+  ...GUARD, lean: -0.05, chest: -0.08, head: 0.32,
+  armF: 2.55, elbF: 0.8, sword: -2.8, edge: 1, two: 1, twist: 0.2,
+});
+const HIGH_DEFLECT: Key[] = [ // the shot struck up and away over the shoulder
+  [0, { ...HIGH_GUARD, lean: -0.12, head: 0.38, armF: 2.85, elbF: 0.45, sword: -2.25, twist: 0.5 }],
+  [4, { ...HIGH_GUARD, lean: -0.08, armF: 2.7, elbF: 0.6, sword: -2.5 }],
+  [13, HIGH_GUARD, easeInOut],
+];
+
 const DEFLECTS: Key[][] = [
   // the first key is the clash itself: the frame that freezes
   [ // beaten up and away
@@ -146,7 +158,7 @@ const DEFLECTS: Key[][] = [
 ];
 export const DEFLECT_FRAMES = 13;
 function deflectPose(p: Player): Pose {
-  const ps = track(DEFLECT_FRAMES - p.flourish, DEFLECTS[p.deflectN % DEFLECTS.length]);
+  const ps = track(DEFLECT_FRAMES - p.flourish, p.guardHigh ? HIGH_DEFLECT : DEFLECTS[p.deflectN % DEFLECTS.length]);
   ps.ground = p.onGround;
   return ps;
 }
@@ -187,7 +199,17 @@ function statePose(p: Player, raw: boolean, tOverride?: number): Pose {
       return p.skill!.pose(p, tA);
     case 'parry': {
       if (p.flourish > 0) return deflectPose(p);
-      if (p.blockStun > 0) return { ...GUARD, lean: -0.22, head: 0.1, armF: 0.7, elbF: 1.35, sword: -1.4, ground: p.onGround };
+      if (p.blockStun > 0) return p.guardHigh ? { ...HIGH_GUARD, lean: -0.14, armF: 2.35, elbF: 1.0, ground: p.onGround } : { ...GUARD, lean: -0.22, head: 0.1, armF: 0.7, elbF: 1.35, sword: -1.4, ground: p.onGround };
+      if (p.guardHigh) {
+        const high = track(tA, [
+          [0, { ...HIGH_GUARD, armF: 2.1, elbF: 1.0, sword: -2.2 }],
+          [3, HIGH_GUARD, easeOutCubic],
+          [T.blockFrames, HIGH_GUARD],
+          [T.blockFrames + T.parryWhiffRecovery, { ...GUARD, lean: 0.2, armF: 0.2, elbF: 0.7, sword: 0.3 }, easeInOut],
+        ]);
+        high.ground = p.onGround;
+        return high;
+      }
       const guard = track(tA, [
         [0, { ...GUARD, lean: 0.12, armF: 0.6, elbF: 1.0, sword: -0.8 }],
         [2, GUARD, easeOutCubic],
@@ -207,6 +229,7 @@ function statePose(p: Player, raw: boolean, tOverride?: number): Pose {
     case 'hurt':
       return p.recoiling ? { ...RECOIL, ground: p.onGround } : HURT;
     case 'deathblow':
+      if (p.kill) return drawing(p.kill.def.hero, tA, true);
       if (p.silent === 'above') {
         return track(tA, [
           // the point leads: hilt held high at the chest, then driven down with both hands
@@ -239,6 +262,20 @@ function statePose(p: Player, raw: boolean, tOverride?: number): Pose {
     case 'mikiri': {
       // 1. he slips aside, knee high, and the point passes him  2. the foot drives it into the ground
       // 3. he stands on it, low over the foe, the blade already coiled at his shoulder
+      // (4. a long weapon pinned: he cuts down from that coil at its owner, still standing on the shaft)
+      if (p.pinCut) {
+        const ps = track(tA, [
+          [0, { lean: -0.12, chest: -0.05, head: 0.0, legF: 1.3, kneeF: 1.7, footF: 0.2, legB: -0.3, kneeB: 0.5, armF: -0.6, elbF: 0.4, sword: 2.75, armB: 0.9, elbB: 0.5, eye: 1 }],
+          [4, { lean: -0.3, chest: -0.08, head: 0.12, legF: 1.95, kneeF: 2.05, footF: 0.05, legB: -0.32, kneeB: 0.35, armF: -1.0, elbF: 0.5, sword: 3.0, armB: 1.5, elbB: 0.25, twist: -1, eye: 1 }, easeOutCubic],
+          [T.mikiriStomp, { lean: 0.5, chest: 0.24, head: -0.5, legF: 1.0, kneeF: 0.75, footF: 0.1, legB: -0.75, kneeB: 0.3, armF: 2.4, elbF: 1.45, sword: -2.5, edge: 1, two: 1, twist: -0.5, eye: 1 }, easeOutCubic],
+          [T.mikiriCut - 3, { lean: 0.38, chest: 0.16, head: -0.42, legF: 1.08, kneeF: 0.95, footF: 0.1, legB: -0.75, kneeB: 0.35, armF: 2.85, elbF: 1.1, sword: -2.75, edge: 1, two: 1, twist: -0.7, eye: 1 }, easeInOut],
+          [T.mikiriCut, { lean: 0.72, chest: 0.3, head: -0.6, legF: 1.1, kneeF: 1.0, footF: 0.1, legB: -0.8, kneeB: 0.4, armF: 1.3, elbF: 0.15, sword: 0.55, edge: 1, two: 1, twist: 0.5, eye: 1 }, easeOutCubic],
+          [T.mikiriCut + 7, { lean: 0.7, chest: 0.3, head: -0.56, legF: 1.08, kneeF: 0.98, footF: 0.1, legB: -0.8, kneeB: 0.4, armF: 0.85, elbF: 0.25, sword: 0.95, edge: 1, two: 1, twist: 0.4, eye: 1 }],
+          [T.mikiriFrames, { ...GUARD }, easeInOut],
+        ]);
+        ps.ground = p.onGround;
+        return ps;
+      }
       const ps = track(tA, [
         [0, { lean: -0.12, chest: -0.05, head: 0.0, legF: 1.3, kneeF: 1.7, footF: 0.2, legB: -0.3, kneeB: 0.5, armF: -0.6, elbF: 0.4, sword: 2.75, armB: 0.9, elbB: 0.5, eye: 1 }],
         [4, { lean: -0.3, chest: -0.08, head: 0.12, legF: 1.95, kneeF: 2.05, footF: 0.05, legB: -0.32, kneeB: 0.35, armF: -1.0, elbF: 0.5, sword: 3.0, armB: 1.5, elbB: 0.25, twist: -1, eye: 1 }, easeOutCubic],

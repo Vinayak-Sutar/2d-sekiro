@@ -1,4 +1,5 @@
 import { Vec, clamp, easeInOut, easeOutCubic, lerp, rand, vadd, vmul, vsub } from '../core/math';
+import { FALLEN } from '../combat/kills';
 import { Looks, beads, beardShape, cloth, faceDetails, rollLooks, shade } from '../character/looks';
 import { sfx } from '../core/audio';
 import type { Hitbox } from '../combat/hitbox';
@@ -111,6 +112,7 @@ export class Padati extends Enemy {
   constructor(x: number, y: number, seed?: number) {
     super(x, y, 16, 46, 30);
     this.name = 'Padati';
+    this.killName = 'padati';
     this.looks = rollLooks(seed);
     this.dress = dress(this.looks);
     this.swordHits = 2;
@@ -212,14 +214,14 @@ export class Padati extends Enemy {
   // ───────────────────────────────────────────── moving
   private animate() {
     this.clock++;
-    const s = this.dead ? 'dead' : this.mien, held = !this.dead && this.seized > 0;
+    const s = this.dead ? 'dead' : this.mien, sl = !this.dead && this.slain?.kill.foe ? this.slain : null, held = !this.dead && (this.seized > 0 || !!this.slain);
     const afoot = !held && (s === 'stance' || s === 'idle');
-    const key = held ? 'held' : s === 'blow' ? `blow:${this.blow}` : afoot ? 'afoot' : s;
+    const key = sl ? 'slain' : held ? 'held' : s === 'blow' ? `blow:${this.blow}` : afoot ? 'afoot' : s;
     if (key !== this.key) {
       this.key = key;
       this.from = this.pose;
       this.blend = 0;
-      this.blendLen = s === 'flinch' || s === 'stagger' ? 4 : s === 'down' ? 9 : s === 'dead' ? 16 : s === 'broken' ? 10 : afoot ? 12 : 6;
+      this.blendLen = sl ? 7 : this.fell && s === 'dead' ? 20 : s === 'flinch' || s === 'stagger' ? 4 : s === 'down' ? 9 : s === 'dead' ? 16 : s === 'broken' ? 10 : afoot ? 12 : 6;
     }
     let target: Pose;
     if (afoot) {
@@ -233,9 +235,9 @@ export class Padati extends Enemy {
       if (this.dazed > 0) choke(target, this.clock);
     } else {
       this.gait.release();
-      target = held ? drawing([SEIZED], 0, this.lead)
+      target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : held ? drawing([SEIZED], 0, this.lead)
         : s === 'blow' ? drawing(BLOWS[this.blow].keys, this.t, this.lead)
-        : s === 'down' ? this.onTheGround() : s === 'dead' ? FLAT
+        : s === 'down' ? this.onTheGround() : s === 'dead' ? (this.fell ? FALLEN[this.fell] : FLAT)
         : s === 'broken' ? drawing([BROKEN], 0, this.lead) : drawing([REEL], 0, this.lead);
     }
     this.blend++;

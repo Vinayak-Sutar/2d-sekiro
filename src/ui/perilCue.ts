@@ -5,7 +5,19 @@ import type { World } from '../world';
 import { drawPromptLine } from './prompts';
 
 /**
- * How the game says "this one cannot be guarded", in three places at once:
+ * How the game says "this one cannot be guarded".
+ *
+ * **The way it is played (Sekiro's):** one sign for every kind: a red 危 over the attacker for a moment as the
+ * windup begins, with a sound. *Which* answer it needs is read from the body, by rules that hold for every foe:
+ *  - **a sweep (jump it):** the weapon or the claws go down to the ground in the windup and drag through it,
+ *    throwing dust and grit forward along the floor. If it touches the ground, leave the ground.
+ *  - **a thrust (Mikiri):** the point drawn back level at the hip or chest, aimed at you.
+ *  - **a grab (dodge):** weapon away or hands open, the body pulled back to spring.
+ *
+ * `perilHints.on` (dev panel: "Danger hints") brings back the old teaching aids: the coloured badges below, the
+ * ground they cover, and the answer over Sen's head. Kept for the tutorial that will teach the three rules.
+ *
+ * The hints, in three places at once:
  *
  *  1. a badge over the attacker: its own colour, shape and word for each kind of attack;
  *  2. the ground it will cover: a spear-lane for a thrust, a flat arc for a sweep;
@@ -20,6 +32,35 @@ export const PERIL: Record<Perilous, { color: string; rgb: string; dark: string;
 };
 
 const SANS = '"Trebuchet MS", "Segoe UI", sans-serif';
+const KANJI = '"Yu Mincho", "MS Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", "Songti SC", serif';
+
+/** The teaching aids (dev panel). Off: the danger sign only, and the body tells the rest. */
+export const perilHints = { on: false };
+
+/** Sekiro's sign: a red 危 that flares over the attacker as the windup starts and is gone before the blow. */
+export function drawDangerSign(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, hit: number) {
+  const life = Math.min(34, Math.max(18, hit * 0.7));
+  if (t > life) return;
+  const a = t < 3 ? t / 3 : t > life - 10 ? (life - t) / 10 : 1;
+  const pop = 1 + Math.max(0, 1 - t / 6) * 0.6;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = a;
+  // the flare behind it
+  ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 26 * pop);
+  g.addColorStop(0, 'rgba(255,60,30,0.55)'); g.addColorStop(1, 'rgba(255,30,10,0)');
+  ctx.fillStyle = g; ctx.fillRect(-28 * pop, -28 * pop, 56 * pop, 56 * pop);
+  ctx.globalCompositeOperation = 'source-over';
+  if (t < 12) { ctx.strokeStyle = `rgba(255,70,40,${0.8 * (1 - t / 12)})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, 10 + t * 2.4, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.scale(pop, pop);
+  ctx.font = `bold 19px ${KANJI}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 3.2; ctx.strokeStyle = '#1c0503';
+  ctx.strokeText('危', 0, 1);
+  ctx.fillStyle = '#ff2a17'; ctx.fillText('危', 0, 1);
+  ctx.restore();
+}
 
 /** The badge over an attacker's head. `dir` = the way the attacker faces. */
 export function drawPerilBadge(ctx: CanvasRenderingContext2D, x: number, y: number, kind: Perilous, t: number, hit: number, dir: number) {
@@ -79,7 +120,7 @@ export function drawPerilBadge(ctx: CanvasRenderingContext2D, x: number, y: numb
 
 /** The ground the attack will cover, drawn under the fighters. Fills up as the blow nears. */
 export function drawPerilGround(ctx: CanvasRenderingContext2D, e: Enemy, fx: number, fy: number) {
-  if (!e.perilLive() || e.perilHops > 1) return;
+  if (!perilHints.on || !e.perilLive() || e.perilHops > 1) return;
   const kind = e.perilous!, P = PERIL[kind];
   const k = Math.min(1, e.perilousT / Math.max(1, e.perilHit));
   const a = Math.min(1, e.perilousT / 6);
@@ -134,6 +175,7 @@ export function nearestPeril(w: World): Enemy | null {
 /** The answer, over Sen's head: a key cap, what it does, and the time left. */
 export function drawCounterPrompt(ctx: CanvasRenderingContext2D, w: World, x: number, top: number) {
   const p = w.player;
+  if (!perilHints.on) return;
   if (p.state === 'dead' || p.state === 'mikiri' || p.state === 'kick' || p.state === 'deathblow') return;
   const e = nearestPeril(w);
   if (!e) return;
@@ -168,5 +210,5 @@ export function drawCounterPrompt(ctx: CanvasRenderingContext2D, w: World, x: nu
 }
 
 /** Colour of a perilous attacker's aura (red for anything unnamed). */
-export const perilRgb = (k: Perilous | null) => (k ? PERIL[k].rgb : '255,60,40');
+export const perilRgb = (k: Perilous | null) => (k && perilHints.on ? PERIL[k].rgb : '255,60,40');
 export const perilCap = (k: Perilous) => (k === 'sweep' ? T.kickUntil : T.mikiriUntil);

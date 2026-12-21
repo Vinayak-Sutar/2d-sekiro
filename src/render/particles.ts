@@ -18,11 +18,15 @@ interface Decal {
   x: number; y: number; r: number; sx: number; sy: number; rot: number;
   color: string; life: number; max: number;
   dots: [number, number, number][]; // satellite droplets: dx, dy, r
+  /** a pool: it spreads to this radius at this rate (per second) */
+  grow?: { to: number; rate: number };
 }
 const MAX_DECALS = 140;
 
 /** A source that keeps spraying for a while: the deathblow fountain. */
 interface Emitter { t: number; dur: number; at: () => Vec; dirX: number; rate: number }
+/** An opened artery: jets in beats, each weaker than the last. */
+interface Pulse { t: number; dur: number; at: () => Vec; dx: number; dy: number; every: number; next: number; power: number }
 
 export const INK = '#16120f';
 export const VERMILION = '#c8372d';
@@ -38,6 +42,7 @@ export class Particles {
   list: P[] = [];
   decals: Decal[] = [];
   emitters: Emitter[] = [];
+  pulses: Pulse[] = [];
   /** Set by the world: lets blood find floors and walls to stain. */
   solid: ((x: number, y: number) => boolean) | null = null;
 
@@ -57,14 +62,28 @@ export class Particles {
         color: BLOOD_COLS[(Math.random() * BLOOD_COLS.length) | 0], grav: 980, drag: fine ? 0.955 : 0.985,
       });
     }
-    for (let i = 0; i < Math.ceil(n / 6); i++) {
-      this.spawn({ type: 'mist', x: x + rand(-3, 3), y: y + rand(-3, 3), vx: Math.cos(base) * rand(40, 110) * power, vy: Math.sin(base) * rand(40, 110) - 20, life: rand(0.18, 0.32), size: rand(4, 8) * power, color: BLOOD, drag: 0.85 });
+    for (let i = 0; i < Math.ceil(n / 14); i++) {
+      this.spawn({ type: 'mist', x: x + rand(-3, 3), y: y + rand(-3, 3), vx: Math.cos(base) * rand(40, 110) * power, vy: Math.sin(base) * rand(40, 110) - 20, life: rand(0.14, 0.24), size: rand(2.2, 4) * Math.min(1, power), color: BLOOD, drag: 0.85 });
     }
   }
 
   /** Keep spraying upward from a moving point for `dur` seconds: the deathblow fountain. */
   fountain(at: () => Vec, dur: number, dirX = 0, rate = 3) {
     this.emitters.push({ t: 0, dur, at, dirX, rate });
+  }
+
+  /** Jets of blood in beats, along (dx, dy), from a point that may move: a cut artery. */
+  pulse(at: () => Vec, dx: number, dy: number, dur: number, every = 0.16, power = 1) {
+    this.pulses.push({ t: 0, dur, at, dx, dy, every, next: 0, power });
+  }
+
+  /** A pool spreading out under a body on the floor at (x, y). */
+  pool(x: number, y: number, r: number, grow = 1.8) {
+    if (this.decals.length >= MAX_DECALS) this.decals.shift();
+    const life = 45, dots: [number, number, number][] = [];
+    for (let i = 0; i < 3; i++) dots.push([rand(-r * 2.2, r * 2.2), rand(-0.3, 0.3), r * rand(0.2, 0.35)]);
+    this.decals.push({ x, y, r: 0.5, sx: 2.3, sy: 0.3, rot: 0, color: BLOOD, life, max: life, dots: [], grow: { to: r, rate: r / grow } });
+    void dots;
   }
 
   private stain(x: number, y: number, size: number, color: string, onFloor: boolean, onWall: boolean) {
@@ -96,7 +115,7 @@ export class Particles {
     ctx.globalAlpha = 1;
   }
 
-  clearDecals() { this.decals = []; this.emitters = []; }
+  clearDecals() { this.decals = []; this.emitters = []; this.pulses = []; }
 
   spawn(o: Partial<P> & { type: PType }) {
     if (this.list.length >= MAX) this.list.shift();
@@ -169,7 +188,15 @@ export class Particles {
       }
     }
     this.emitters = this.emitters.filter((e) => e.t < e.dur);
-    for (const d of this.decals) d.life -= dt;
+    for (const p of this.pulses) {
+      p.t += dt;
+      if (p.t < p.next) continue;
+      p.next += p.every * (0.85 + Math.random() * 0.3);
+      const fade = Math.max(0, 1 - p.t / p.dur), at = p.at();
+      this.blood(at.x, at.y, p.dx, p.dy, Math.round(4 + 10 * fade), (0.45 + 0.75 * fade) * p.power);
+    }
+    this.pulses = this.pulses.filter((p) => p.t < p.dur);
+    for (const d of this.decals) { d.life -= dt; if (d.grow && d.r < d.grow.to) d.r = Math.min(d.grow.to, d.r + d.grow.rate * dt); }
     if (this.decals.length && this.decals[0].life <= 0) this.decals = this.decals.filter((d) => d.life > 0);
 
     const keep: P[] = [];

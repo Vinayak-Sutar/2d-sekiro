@@ -18,6 +18,10 @@ export type SfxName =
   | 'ripple' | 'bolt' | 'boltBurst' | 'rising' | 'heal' | 'chakra' | 'fizzle'
   | 'hurt' | 'enemyDie' | 'windup' | 'redWarn' | 'warnThrust' | 'warnSweep' | 'alert' | 'shoot' | 'counter'
   | 'gate' | 'roar' | 'shrine' | 'death' | 'slam'
+  // what a level gives back
+  | 'coin' | 'pran' | 'relic' | 'pot'
+  // the werewolf
+  | 'howl' | 'growl' | 'bite' | 'sandRake' | 'snarl' | 'thunder' | 'zap' | 'crackle'
   // posture duel
   | 'postureBreak' | 'deflected' | 'deathblow' | 'mikiri' | 'guardBreak'
   // small foley
@@ -457,6 +461,63 @@ class Sfx {
       case 'chakra':
         this.osc('sine', 1568 * r, 1568, 0.25, 0.1 * k);
         this.osc('sine', 2093 * r, 2093, 0.25, 0.06 * k, 0.04);
+        break;
+      case 'howl': { // a long rising and falling cry, two voices a little apart, over a rough breath
+        const f = 300 * r;
+        this.osc('sawtooth', f * 0.8, f * 1.5, 0.7, 0.05 * k, 0, 0.15);
+        this.osc('sawtooth', f * 1.5, f * 1.1, 1.3, 0.05 * k, 0.7, 0.05);
+        this.osc('sine', f * 1.62, f * 1.18, 1.9, 0.07 * k, 0.12, 0.2);
+        this.nz('bandpass', 900, 600, 1.5, 1.6, 0.06 * k, 0.1, 0.2);
+        break;
+      }
+      case 'thunder': // a crack overhead, then the long roll of it
+        this.nz('highpass', 3000 * r, 1500, 0.7, 0.12, 0.5 * k);
+        this.nz('lowpass', 900, 120, 0.7, 2.2, 0.55 * k, 0.05, 0.3);
+        this.osc('sine', 60 * r, 34, 1.6, 0.35 * k, 0.04, 0.2);
+        for (let i = 0; i < 4; i++) this.nz('lowpass', 300 + Math.random() * 300, 100, 1, 0.5, 0.2 * k, 0.3 + i * 0.35 + Math.random() * 0.2);
+        break;
+      case 'zap': // lightning let go: a bright snap and a tearing buzz
+        this.nz('highpass', 4000 * r, 2000, 0.7, 0.08, 0.45 * k);
+        this.osc('sawtooth', 1400 * r, 180, 0.35, 0.12 * k, 0, 0.02);
+        this.osc('square', 95 * r, 60, 0.4, 0.06 * k, 0.02, 0.05);
+        break;
+      case 'crackle': // charge gathering in the spear
+        for (let i = 0; i < 6; i++) this.nz('bandpass', 2500 + Math.random() * 3500, 1500, 5, 0.03, 0.12 * k, i * 0.05 + Math.random() * 0.03);
+        break;
+      case 'growl': // low and torn
+        this.osc('sawtooth', 70 * r, 55, 0.45, 0.16 * k, 0, 0.04);
+        this.osc('square', 92 * r, 70, 0.4, 0.05 * k, 0.02, 0.04);
+        this.nz('lowpass', 500, 200, 1, 0.45, 0.2 * k, 0, 0.05);
+        break;
+      case 'sandRake': // claws dragged through wet sand: a long rough hiss
+        this.nz('bandpass', 1400 * r, 700, 1.2, 0.5, 0.22 * k, 0, 0.05);
+        this.nz('lowpass', 500, 300, 1, 0.45, 0.12 * k, 0.05);
+        break;
+      case 'snarl': // a tight, rising snarl: about to spring
+        this.osc('sawtooth', 110 * r, 170, 0.5, 0.12 * k, 0, 0.05);
+        this.osc('square', 150 * r, 220, 0.45, 0.05 * k, 0.03, 0.05);
+        this.nz('bandpass', 1100, 1600, 2, 0.5, 0.12 * k, 0, 0.05);
+        break;
+      case 'bite': // jaws meeting
+        this.nz('bandpass', 2600 * r, 1500, 2, 0.06, 0.45 * k);
+        this.osc('triangle', 260 * r, 120, 0.07, 0.3 * k);
+        break;
+      case 'coin': // a small bright ting, two metals
+        this.osc('triangle', 2350 * r, 2300, 0.09, 0.12 * k, 0, 0.001);
+        this.osc('sine', 3520 * r, 3500, 0.16, 0.06 * k, 0.03, 0.001);
+        break;
+      case 'pran': // breath taken in: a soft rising glass note
+        this.osc('sine', 660 * r, 990 * r, 0.22, 0.07 * k, 0, 0.02);
+        this.nz('bandpass', 2400, 4200, 3, 0.16, 0.05 * k, 0, 0.03);
+        break;
+      case 'relic': // found: a bright rising arpeggio over a low bell
+        [784, 988, 1175, 1568].forEach((f, i) => this.osc('sine', f, f, 0.7, 0.09 * k, i * 0.07));
+        this.osc('sine', 196, 194, 1.4, 0.12 * k);
+        break;
+      case 'pot': // fired clay giving way
+        this.nz('bandpass', 2200 * r, 900, 1.4, 0.16, 0.45 * k);
+        this.osc('triangle', 520 * r, 180, 0.1, 0.25 * k);
+        this.nz('highpass', 4200, 3000, 1, 0.08, 0.2 * k, 0.05);
         break;
       case 'fizzle':
         this.nz('bandpass', 600, 200, 2, 0.15, 0.2 * k);

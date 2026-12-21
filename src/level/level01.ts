@@ -2,7 +2,7 @@ import { Rect, Vec } from '../core/math';
 import { TileMap, TILE } from '../physics/tilemap';
 import type { StageDef } from '../render/stage';
 
-export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait';
+export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait' | 'vrika' | 'meghanada';
 export interface EntitySpawn {
   type: SpawnType; x: number; y: number;
   /** starts facing this way (default: left, toward the way in) */
@@ -12,8 +12,16 @@ export interface EntitySpawn {
 }
 export interface SignDef { x: number; y: number; text: string }
 export interface AreaDef { rect: Rect; title: string; sub: string; tint: number }
+/** Something to break, open or pick up (see level/loot.ts). `id` names a relic; feet at y. */
+export interface LootDef { kind: 'pot' | 'chest' | 'relic'; x: number; y: number; id?: string }
 
 export interface LevelDef {
+  /** names the level (what has been taken in it is kept under this) */
+  id?: string;
+  /** how the tiles and the sky are painted: the old temple stone (default) or the jungle */
+  theme?: 'temple' | 'jungle';
+  /** pots, chests and relics */
+  loot?: LootDef[];
   map: TileMap;
   spawn: Vec;
   entities: EntitySpawn[];

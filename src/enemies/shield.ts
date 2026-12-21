@@ -138,7 +138,7 @@ export function drawShieldFire(c: C, w: number, t: number, k: number) {
 export class Splinters implements Actor {
   private t = 0;
   private bits: { a0: number; a1: number; x: number; y: number; vx: number; vy: number; rot: number; vr: number; still: boolean }[];
-  constructor(w: World, x: number, y: number, dir: number, private face: number, private floor: number, private worn: number) {
+  constructor(w: World, x: number, y: number, dir: number, private face: number, private floor: number, private worn: number, plain = false) {
     const cuts = [0.2, 1.35, 2.5, 3.75, 5.1].map((a) => a + rand(-0.2, 0.2));
     this.bits = cuts.map((a0, i) => {
       const a1 = i < 4 ? cuts[i + 1] : cuts[0] + TAU, m = (a0 + a1) / 2;
@@ -149,8 +149,8 @@ export class Splinters implements Actor {
     w.camera.addTrauma(0.4);
     w.camera.kick(0.04);
     input.rumble(200, 0.6, 1);
-    w.fx.push(new Ring(x, y, 6, 52, 0.3, '#fff0cc', 4));
-    w.fx.push(new CustomFx(0.2, (c, k) => { // the line of the thrust, right through it
+    if (!plain) w.fx.push(new Ring(x, y, 6, 52, 0.3, '#fff0cc', 4));
+    if (!plain) w.fx.push(new CustomFx(0.2, (c, k) => { // the line of the thrust, right through it
       c.fillStyle = '#fffdf0'; c.globalAlpha = 1 - k;
       const L = 40 + 60 * easeOutCubic(k), h = 5 * (1 - k);
       c.beginPath(); c.moveTo(x - dir * 34, y); c.lineTo(x, y - h); c.lineTo(x + dir * L, y); c.lineTo(x, y + h); c.fill(); c.globalAlpha = 1;

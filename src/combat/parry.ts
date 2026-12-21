@@ -14,7 +14,8 @@ import type { Enemy } from '../enemies/enemy';
  */
 export function perfectParry(w: World, hb: Hitbox, dir: number) {
   const p = w.player;
-  const cx = p.cx - dir * 13, cy = p.cy - 7;
+  const high = p.guardHigh && !!hb.from;
+  const cx = high ? p.cx + p.facing * 7 : p.cx - dir * 13, cy = high ? p.y - 5 : p.cy - 7;
   p.onPerfectParry(w, dir);
   p.addPosture(w, hb.damage * T.deflectPostureMult, false); // a deflect never breaks Sen
   w.time.stop(T.hitstopPerfect);
@@ -42,7 +43,8 @@ export function blockHit(w: World, hb: Hitbox, dir: number) {
   p.onBlock(w, dir, hb.damage * T.blockPostureMult * (hb.crush ?? 1));
   w.time.stop(4);
   w.camera.addTrauma(0.15);
-  const cx = p.cx - dir * 9, cy = p.cy - 4;
+  const high = p.guardHigh && !!hb.from;
+  const cx = high ? p.cx + p.facing * 6 : p.cx - dir * 9, cy = high ? p.y - 4 : p.cy - 4;
   w.fx.push(new HitSpark(cx, cy, 14, 0.12, CREAM));
   w.particles.sparks(cx, cy, 8, CREAM, dir > 0 ? Math.PI : 0, 1.6, 300);
   sfx.play('block');

@@ -576,6 +576,35 @@ export class Warrior {
   }
 
   /** Draw at the interpolated position (ix, iy = render offset from the sim position). */
+  /** In a deathblow, while the blade is inside a foe: it is drawn on its own, under him, and left out of the body. */
+  hideBlade = false;
+  /** How much blood is on the blade (0..1): a kill wets it, the shake-off throws most of it away. */
+  bloody = 0;
+
+  private stainBlade(ctx: CanvasRenderingContext2D, j: Joints, edge: number) {
+    if (this.bloody < 0.02) return;
+    const g = ctx.createLinearGradient(j.swordBase.x, j.swordBase.y, j.swordTip.x, j.swordTip.y);
+    g.addColorStop(0, 'rgba(110,16,12,0)');
+    g.addColorStop(0.35, 'rgba(110,16,12,0)');
+    g.addColorStop(0.5, 'rgba(120,18,13,0.75)');
+    g.addColorStop(1, 'rgba(150,24,16,0.95)');
+    ctx.save();
+    ctx.globalAlpha *= this.bloody;
+    ctx.fillStyle = g;
+    bladeShape(ctx, j, edge, 0, 1);
+    ctx.restore();
+  }
+
+  /** The blade alone, as the body would draw it. */
+  drawBlade(ctx: CanvasRenderingContext2D, f: BodyFrame, ix: number, iy: number) {
+    ctx.save();
+    ctx.translate(f.feetX + ix, f.feetY + iy);
+    ctx.scale(f.facing * f.sx, f.sy);
+    blade(ctx, f.j, f.pose.edge);
+    this.stainBlade(ctx, f.j, f.pose.edge);
+    ctx.restore();
+  }
+
   draw(ctx: CanvasRenderingContext2D, f: BodyFrame, ix: number, iy: number, flash: string | null = null) {
     const { j, pose } = f, look = this.look, p = LOOKS[look], wear = outfit.head;
     const fx = f.feetX + ix, fy = f.feetY + iy;
@@ -599,7 +628,7 @@ export class Warrior {
     if (look === 'veer' && wear !== 'hood') this.drawTurbanEnd(ctx, ix, iy, flash);
 
     // ── the scabbard at the far hip (and the blade, while it runs in or out)
-    const drawBlade = () => local(ctx, () => { if (flash) { ctx.fillStyle = flash; bladeShape(ctx, j, pose.edge, 0, 1); } else blade(ctx, j, pose.edge); });
+    const drawBlade = () => local(ctx, () => { if (flash) { ctx.fillStyle = flash; bladeShape(ctx, j, pose.edge, 0, 1); } else { blade(ctx, j, pose.edge); this.stainBlade(ctx, j, pose.edge); } });
     const sword = j.blade ?? 'hand';
     if (sword === 'slot') drawBlade();
     local(ctx, () => scabbard(ctx, j, sword === 'belt', flash));
@@ -628,7 +657,7 @@ export class Warrior {
     if (!flash) local(ctx, () => this.drawHeadDetail(ctx, j, pose.yaw, f.chakra ?? 0));
 
     // ── blade and sword arm
-    if (sword === 'hand') drawBlade();
+    if (sword === 'hand' && !this.hideBlade) drawBlade();
     this.front.draw(ctx, bx, by, bw, bh, (c, tone) => local(c, () => swordArm(c, j, tone, p, pose.two)), flash, RIM, rimW * 0.8, null);
     if (!flash) local(ctx, () => this.drawArmDetail(ctx, j, pose, p));
     if (!flash && j.sign) local(ctx, () => drawSign(ctx, j, j.sign!, p.skin, p.skinFar, p.skinShade, f.time));

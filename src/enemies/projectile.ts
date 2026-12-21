@@ -6,11 +6,12 @@ import { GOLD, INK, VERMILION, JADE, CREAM } from '../render/particles';
 import { Ring, StoneSpike } from '../render/fx';
 import { blob, stroke } from '../render/inkBrush';
 import { drawFireball, explode, glow } from '../render/fire';
+import { drawStormBall, stormBurst } from '../render/lightning';
 import type { World } from '../world';
 import type { Enemy } from './enemy';
 
 const DT = 1 / 60;
-export type ProjKind = 'orb' | 'ember' | 'jadeOrb' | 'shock' | 'shuriken' | 'fireball';
+export type ProjKind = 'orb' | 'ember' | 'jadeOrb' | 'shock' | 'shuriken' | 'fireball' | 'moon' | 'vajra' | 'dart';
 
 export class Projectile {
   dead = false;
@@ -24,6 +25,8 @@ export class Projectile {
   pierce = 0;
   /** ground y for shockwaves */
   gy = 0;
+  /** a shockwave through sand under the moon (Vrika's), not stone and fire */
+  sand = false;
   traveled = 0;
   maxDist = 9999;
   spikeAcc = 0;
@@ -37,6 +40,7 @@ export class Projectile {
 
   rect(): Rect {
     if (this.kind === 'shock') return { x: this.x - 12, y: this.gy - 30, w: 24, h: 30 };
+    if (this.kind === 'vajra') return { x: this.x - 20, y: this.y - 9, w: 40, h: 18 };
     return { x: this.x - this.r, y: this.y - this.r, w: this.r * 2, h: this.r * 2 };
   }
 
@@ -64,14 +68,29 @@ export class Projectile {
       this.spikeAcc += Math.abs(sx);
       while (this.spikeAcc > 12) {
         this.spikeAcc -= 12;
-        w.fx.push(new StoneSpike(this.x, this.gy, 18 + Math.random() * 12, 0.45, '#1d2a25', '#ff7a55'));
+        if (this.sand) w.fx.push(new StoneSpike(this.x, this.gy, 12 + Math.random() * 10, 0.4, '#3b4252', '#d6e8ff'));
+        else w.fx.push(new StoneSpike(this.x, this.gy, 18 + Math.random() * 12, 0.45, '#1d2a25', '#ff7a55'));
       }
-      if (this.age % 3 === 0) w.particles.stones(this.x, this.gy - 2, 1, '#2a3a33');
+      if (this.sand && this.age % 2 === 0) w.particles.dust(this.x, this.gy, 2, Math.sign(this.vx) * 0.6, 'rgba(170,160,140,0.6)');
+      else if (this.age % 3 === 0) w.particles.stones(this.x, this.gy - 2, 1, '#2a3a33');
     } else if (w.map.solidAt(this.x + (this.kind === 'fireball' ? Math.sign(this.vx) * this.r * 0.7 : 0), this.y)) {
       this.burst(w, true);
       return;
     }
     if (this.kind === 'ember' && this.age % 2 === 0) w.particles.embers(this.x, this.y, 1, '#ff9a4a', 30);
+    if (this.kind === 'vajra') {
+      // lightning running along the ground: it hugs the floor, throws sparks, and scorches where it has been
+      if (this.age % 2 === 0) w.particles.sparks(this.x - Math.sign(this.vx) * 14, this.y + 4, 2, '#cfe4ff', -Math.PI / 2, 2.2, 220);
+      if (this.age % 4 === 0) w.particles.dust(this.x, this.gy, 1, -Math.sign(this.vx) * 0.5, 'rgba(120,130,160,0.5)');
+      if (this.traveled > this.maxDist) { this.burst(w, false); return; }
+    }
+    if (this.kind === 'dart') {
+      // a ball of lightning: it swells as it leaves the spear and sheds sparks behind it
+      this.r = 5 + 5 * Math.min(1, this.age / 14);
+      if (this.age % 2 === 0) w.particles.embers(this.x - Math.sign(this.vx) * this.r, this.y, 2, this.reflected ? '#ff9a4a' : Math.random() < 0.5 ? '#8cb2ff' : '#e6efff', 50);
+      if (this.age % 4 === 0) w.particles.sparks(this.x, this.y, 1, this.reflected ? GOLD : '#e6efff', 0, Math.PI * 2, 140);
+    }
+    if (this.kind === 'moon' && this.age % 2 === 0) w.particles.glow(this.x, this.y, 5, this.reflected ? 'rgba(232,176,74,0.5)' : 'rgba(190,225,255,0.45)', 0.25);
     if ((this.kind === 'orb' || this.kind === 'jadeOrb') && this.age % 3 === 0) w.particles.embers(this.x, this.y, 1, this.reflected ? GOLD : this.kind === 'orb' ? '#ff6a3a' : JADE, 20);
 
     // collisions
@@ -79,7 +98,7 @@ export class Projectile {
     if (this.team === 'enemy') {
       const p = w.player;
       if (!this.hitSet.has(p) && overlap(r, p.hurtbox())) {
-        const res = enemyHitsPlayer(w, hitbox({ ...r, team: 'enemy', owner: this.owner, hitSet: this.hitSet, damage: this.damage, srcX: this.x - Math.sign(this.vx || 1) * 20, parryable: this.parryable, unblockable: this.unblockable, perilous: this.perilous, kind: 'proj' }));
+        const res = enemyHitsPlayer(w, hitbox({ ...r, team: 'enemy', owner: this.owner, hitSet: this.hitSet, damage: this.damage, srcX: this.x - Math.sign(this.vx || 1) * 20, from: this.heading(), parryable: this.parryable, unblockable: this.unblockable, perilous: this.perilous, kind: 'proj' }));
         if (res === 'perfect' && this.kind !== 'shock') this.reflect(w);
         else if (res === 'block' && this.kind !== 'shock') this.burst(w, true);
         else if (res === 'hit' && this.kind !== 'shock') this.burst(w, true);
@@ -98,6 +117,9 @@ export class Projectile {
       }
     }
   }
+
+  /** which way it flies, as a unit vector */
+  heading() { const l = Math.hypot(this.vx, this.vy) || 1; return { x: this.vx / l, y: this.vy / l }; }
 
   reflect(w: World) {
     this.team = 'player';
@@ -118,7 +140,9 @@ export class Projectile {
     if (this.dead) return;
     this.dead = true;
     if (this.kind === 'fireball') { this.blast(w); return; }
-    const col = this.kind === 'ember' || this.reflected ? '#ff9a4a' : this.kind === 'jadeOrb' ? JADE : VERMILION;
+    if ((this.kind === 'dart' || this.kind === 'vajra') && !this.reflected) { stormBurst(w, this.x, this.y, this.kind === 'vajra' ? 30 : 22); return; }
+    if (this.kind === 'dart') { explode(w, this.x, this.y, null, 26); return; } // deflected, it went up in fire
+    const col = this.kind === 'ember' || this.reflected ? '#ff9a4a' : this.kind === 'jadeOrb' ? JADE : this.kind === 'moon' ? '#cfe6ff' : VERMILION;
     w.particles.embers(this.x, this.y, 10, col, 120);
     w.particles.ink(this.x, this.y, -this.vx, -this.vy, 5, INK, 120);
     w.fx.push(new Ring(this.x, this.y, 2, 22, 0.25, col, 2.5));
@@ -150,8 +174,8 @@ export class Projectile {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const g = ctx.createRadialGradient(this.x, this.gy - 12, 2, this.x, this.gy - 12, 26);
-      g.addColorStop(0, 'rgba(255,90,60,0.6)');
-      g.addColorStop(1, 'rgba(255,60,40,0)');
+      g.addColorStop(0, this.sand ? 'rgba(190,220,255,0.6)' : 'rgba(255,90,60,0.6)');
+      g.addColorStop(1, this.sand ? 'rgba(150,190,255,0)' : 'rgba(255,60,40,0)');
       ctx.fillStyle = g;
       ctx.fillRect(this.x - 26, this.gy - 38, 52, 52);
       ctx.restore();
@@ -184,7 +208,26 @@ export class Projectile {
       ctx.restore();
       return;
     }
+    if (this.kind === 'moon') { // a shard of moonlight: a thin crescent turned along its flight, its trail a pale streak
+      const a = Math.atan2(this.vy, this.vx), core = this.reflected ? '#ffd27a' : '#eaf4ff';
+      if (this.trail.length > 2) stroke(ctx, this.trail.slice(0, 6), 3, 0.4, this.reflected ? 'rgba(232,176,74,0.5)' : 'rgba(170,210,255,0.45)', 5, 0.5, 0);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(this.x, this.y, 1, this.x, this.y, 16);
+      g.addColorStop(0, this.reflected ? 'rgba(255,210,120,0.7)' : 'rgba(200,230,255,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(this.x - 16, this.y - 16, 32, 32);
+      ctx.restore();
+      ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(a);
+      ctx.fillStyle = INK;
+      ctx.beginPath(); ctx.moveTo(9, 0); ctx.quadraticCurveTo(-2, -9, -9, -5); ctx.quadraticCurveTo(-2, -4, 9, 0); ctx.quadraticCurveTo(-2, 4, -9, 5); ctx.quadraticCurveTo(-2, 9, 9, 0); ctx.fill();
+      ctx.fillStyle = core;
+      ctx.beginPath(); ctx.moveTo(7.5, 0); ctx.quadraticCurveTo(-2, -7, -7, -4); ctx.quadraticCurveTo(-2, -3, 7.5, 0); ctx.quadraticCurveTo(-2, 3, -7, 4); ctx.quadraticCurveTo(-2, 7, 7.5, 0); ctx.fill();
+      ctx.restore();
+      return;
+    }
     if (this.kind === 'ember') { drawFireball(ctx, this.x, this.y, this.r, Math.sign(this.vx) || 1, this.age / 60); return; }
+    if (this.kind === 'vajra') { drawVajra(ctx, this); return; }
+    if (this.kind === 'dart') { drawDart(ctx, this); return; }
     const core = this.reflected ? GOLD : this.kind === 'orb' ? '#ff6a3a' : '#7fd4b8';
     if (this.trail.length > 2) stroke(ctx, this.trail, this.r * 1.6, 0.5, this.reflected ? 'rgba(232,176,74,0.5)' : this.kind === 'orb' ? 'rgba(200,55,45,0.45)' : 'rgba(95,174,149,0.45)', 5, 0.6, 0);
     ctx.save();
@@ -199,4 +242,18 @@ export class Projectile {
     blob(ctx, this.x, this.y, this.r * 0.75, this.r * 0.75, 0, core, 8, 0.5, 10);
     blob(ctx, this.x - 1, this.y - 1, this.r * 0.3, this.r * 0.3, 0, CREAM, 9, 0.2, 8);
   }
+}
+
+/** Meghanada's bolt thrown along the ground: a ball of lightning rolling at knee height, striking the floor as it goes. Jump it. */
+function drawVajra(ctx: CanvasRenderingContext2D, b: Projectile) {
+  const dir = Math.sign(b.vx) || 1;
+  ctx.save(); ctx.translate(b.x - dir * 10, b.gy + 1); ctx.scale(1, 0.18); glow(ctx, 0, 0, 70, '140,180,255', 0.6); ctx.restore();
+  drawStormBall(ctx, b.x, b.y, 10, dir, b.age, b.gy);
+}
+
+/** Meghanada's dart off the spear's point: a ball of lightning swelling as it flies at Sen's chest. Deflected, it turns to fire. */
+function drawDart(ctx: CanvasRenderingContext2D, b: Projectile) {
+  const dir = Math.sign(b.vx) || 1;
+  if (b.reflected) drawFireball(ctx, b.x, b.y, b.r, dir, b.age / 60);
+  else drawStormBall(ctx, b.x, b.y, b.r, dir, b.age);
 }

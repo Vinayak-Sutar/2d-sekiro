@@ -4,13 +4,15 @@ import { sfx } from '../core/audio';
 import { Rect, Vec, approach, clamp, easeInOut, lerp } from '../core/math';
 import { Body, moveX, moveY, onGround, onOneWay, rectSolid, touchingSpike, wallSide, MOVE_CEIL, MOVE_LAND } from '../physics/collide';
 import { hitbox } from '../combat/hitbox';
-import { Afterimage, BurstLines, CustomFx, HitSpark, Ring, TextPop } from '../render/fx';
+import { Afterimage, BurstLines, CustomFx, HitSpark, Ring, SlashArc, TextPop } from '../render/fx';
 import { stroke } from '../render/inkBrush';
 import { CREAM, GOLD, INK, VERMILION } from '../render/particles';
 import { skillFor } from '../skills/registry';
 import type { SkillDef } from '../skills/skill';
 import type { World } from '../world';
+import type { Hitbox } from '../combat/hitbox';
 import type { Enemy } from '../enemies/enemy';
+import { Beat, How, Kill, killFor, pathAt } from '../combat/kills';
 import { ATTACKS, AttackDef, DRIVE, attackPose } from './combat';
 import { STOW, Stow, quickGrip, stowLength, stowPose } from './sheath';
 import { BodyFrame, CHAKRA, Look, Warrior } from '../character/warrior';
@@ -65,6 +67,8 @@ export class Player implements Body {
   dashCD = 0;
   dashDir = 1;
   iframes = 0;
+  /** Frames a dodge still slips blows, but only blows it is moving away from: a dash into an attack is hit (a parry game: you meet blows with the blade, not with your back). */
+  dodgeT = 0;
   /** Frames of flicker left: only after being hurt, never after a move that merely can't be hit. */
   private blink = 0;
 
@@ -125,10 +129,18 @@ export class Player implements Body {
   private dbTarget: Enemy | null = null;
   /** This deathblow is a silent kill: from 'behind', or dropping in from 'above'. */
   silent: 'behind' | 'above' | null = null;
+  /** The deflect is held high (Up with it): it meets shots falling from above, on the side Sen faces. */
+  guardHigh = false;
+  /** The deathblow scene being played (combat/kills): whom, from which side, and where he set out from. */
+  kill: { def: Kill; e: Enemy; how: How; quiet: boolean; from: [number, number] } | null = null;
   /** The foe being answered (slid into for a Mikiri, sprung onto for a Jump Kick). */
   private counterFoe: Enemy | null = null;
   /** Frames for which a sweep still passes underneath (in the air, or only just landed). */
   airGrace = 0;
+  /** The thrust he has pinned is a long weapon: standing on it, he cuts down at its owner (see `stMikiri`). */
+  pinCut = false;
+  /** He left the ground while a low 危 attack was coming at him: jumping it is the counter (see `answerPeril`). */
+  perilJump = false;
   /** In stealth (see `updateStealth`). */
   sneaking = false;
   /** 0..1: how black he is drawn. The look only; `hidden` is the rule. */
@@ -239,6 +251,7 @@ export class Player implements Body {
     this.px = this.x; this.py = this.y;
     this.animClock++;
     if (this.iframes > 0) this.iframes--;
+    if (this.dodgeT > 0) this.dodgeT--;
     if (this.blink > 0) this.blink--;
     if (this.dashCD > 0) this.dashCD--;
     if (this.wallLock > 0) this.wallLock--;
@@ -389,6 +402,7 @@ export class Player implements Body {
   /** Drive the cape, ribbons, tail and crest from this frame's pose. */
   private updateChains(w: World) {
     this.body.update(this.bodyFrame(w.frame / 60));
+    if (this.body.bloody > 0 && this.state !== 'deathblow') this.body.bloody = Math.max(0, this.body.bloody - 0.0015); // dries off slowly
   }
 
   bodyFrame(time: number): BodyFrame {
@@ -518,7 +532,7 @@ export class Player implements Body {
       this.gait.release();
       target = bake(this.debugPose ?? computePose(this, false));
       key = this.debugPose ? 'dbg' : this.flourish > 0 && (this.state === 'parry' || this.state === 'normal') ? `flourish:${this.deflectN}`
-        : this.state === 'parry' ? (this.blockStun > 0 ? 'parry:block' : `parry:${this.parryN}`) : this.state === 'hurt' && this.recoiling ? 'recoil'
+        : this.state === 'parry' ? (this.blockStun > 0 ? `parry:block${this.guardHigh ? 'H' : ''}` : `parry:${this.guardHigh ? 'H' : ''}${this.parryN}`) : this.state === 'hurt' && this.recoiling ? 'recoil'
         : this.state === 'attack' ? `attack:${this.atk?.name}` : this.state !== 'normal' ? this.state
         : this.clinging ? 'cling' : !this.onGround ? `air:${this.airN}` : 'land';
     }
@@ -659,7 +673,8 @@ export class Player implements Body {
     if (this.state === 'attack' && this.atk) {
       const a = this.atk;
       swinging = a.name !== 'thrust' && this.coil === 0 && this.t >= a.startup - 2 && this.t <= a.startup + a.active + 1; // (a thrust draws its own streak)
-    } else if (this.state === 'skill' && this.skill?.usesSword) swinging = !this.skill.trail || (this.t >= this.skill.trail[0] && this.t <= this.skill.trail[1]);
+    } else if (this.state === 'deathblow' && this.kill) swinging = this.kill.def.trail.some(([a, b]) => this.t >= a && this.t <= b);
+    else if (this.state === 'skill' && this.skill?.usesSword) swinging = !this.skill.trail || (this.t >= this.skill.trail[0] && this.t <= this.skill.trail[1]);
     else if (this.flourish > DEFLECT_FRAMES - 3) swinging = true;
     if (swinging) {
       // 4 sub-samples per frame so fast swings draw a smooth crescent, not a polygon
@@ -751,6 +766,8 @@ export class Player implements Body {
   squash(sx: number, sy: number) { this.sx = 1 + (sx - 1) * 0.28; this.sy = 1 + (sy - 1) * 0.28; }
 
   private jump(w: World) {
+    // jumping a low 危 attack that is close: once it comes, he springs onto the attacker (the jump counter)
+    this.perilJump = w.enemies.some((e) => e.perilLive() && e.perilous === 'sweep' && Math.abs(e.cx - this.cx) < 240);
     this.vy = -T.jumpVel;
     this.coyote = 0;
     this.onGround = false;
@@ -1059,7 +1076,7 @@ export class Player implements Body {
     this.facing = this.dashDir;
     this.vy = 0;
     this.clinging = false;
-    this.iframes = Math.max(this.iframes, T.dashIFrames);
+    this.dodgeT = T.dashIFrames;
     if (!this.onGround) this.dashAvail = false;
     this.squash(1.35, 0.78);
     w.particles.dust(this.cx, this.y + this.h - 4, 6, -this.dashDir);
@@ -1272,6 +1289,7 @@ export class Player implements Body {
     this.parryCaught = false;
     this.guardHeld = false;
     this.clinging = false;
+    this.raiseGuard();
     if (this.onGround) this.vx *= 0.3;
     sfx.play('swish', 0.35);
     void w;
@@ -1298,11 +1316,33 @@ export class Player implements Body {
     if (this.t >= T.blockFrames && input.held('parry')) {
       this.t = T.blockFrames;
       this.guardHeld = true;
+      this.raiseGuard(); // the held guard follows the stick: up and down, left and right
       this.tryActions(w);
       return;
     }
     const recovery = this.parryCaught || this.guardHeld ? 5 : T.parryWhiffRecovery;
     if (this.t >= T.blockFrames + recovery) this.setState('normal');
+  }
+
+  /** Up held with the deflect: the guard goes high, turned to the side the stick leans (upper left, upper right). */
+  private raiseGuard() {
+    this.guardHigh = input.held('up') && !input.held('down');
+    if (!this.guardHigh) return;
+    const h = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
+    if (h) this.facing = h;
+  }
+
+  /**
+   * Would the guard as it is held meet this blow? Blows of the blade meet any guard. A shot falling steeply (more
+   * than about 35 degrees) needs the high guard, turned to the side it comes from, and the high guard leaves the
+   * level shots to the low one.
+   */
+  guardCovers(hb: Hitbox): boolean {
+    const f = hb.from;
+    if (!f) return true;
+    const steep = f.y > 0.57;
+    if (!this.guardHigh) return !steep;
+    return steep && (Math.abs(f.x) < 0.2 || Math.sign(f.x) === -this.facing);
   }
 
   /** What a hit landing *this frame* would meet. */
@@ -1404,9 +1444,21 @@ export class Player implements Body {
 
   private startDeathblow(w: World, e: Enemy, silent = false) {
     this.silent = silent ? (e.y - (this.y + this.h) > -12 && !this.onGround ? 'above' : 'behind') : null;
-    if (silent) e.seized = 60;
     this.dbTarget = e;
     this.facing = Math.sign(e.cx - this.cx) || this.facing;
+    // a broken foe is taken from whichever side Sen stands on: from behind, it is the takedown
+    const behind = Math.sign(this.cx - e.cx) === -e.facing;
+    const how: How | null = this.silent === 'above' ? null : silent || behind ? 'back' : 'front';
+    const def = how ? killFor(e.killName, how) : null;
+    this.kill = null;
+    if (how && def) {
+      // a scene for two: he is held in it from now on, turned the way it needs him
+      e.facing = how === 'front' ? -this.facing : this.facing;
+      e.slain = { kill: def, t: 0 };
+      e.invuln = true; e.vx = 0; e.seized = 0; e.held = null;
+      this.kill = { def, e, how, quiet: silent, from: [(this.cx - e.cx) * this.facing, e.feetY - (this.y + this.h)] };
+      this.iframes = Math.max(this.iframes, def.len + 10);
+    } else if (silent) e.seized = 60;
     this.setState('deathblow');
     this.iframes = Math.max(this.iframes, 50);
     this.clinging = false;
@@ -1416,6 +1468,7 @@ export class Player implements Body {
   }
 
   private stDeathblow(w: World) {
+    if (this.kill) { this.stKill(w); return; }
     const e = this.dbTarget;
     if (!e) { this.setState('normal'); return; }
     // close the distance in one held breath, then the cut
@@ -1437,34 +1490,118 @@ export class Player implements Body {
     if (this.t === 13) {
       w.time.stop(14);
       w.time.slowmo(0.6, 0.25);
-      w.screenFlash('#fff2dc', 0.55);
       w.camera.addTrauma(0.7);
       w.camera.kick(0.08);
       sfx.play('deathblow');
       input.rumble(320, 1, 1);
       const cx = e.cx, cy = e.cy;
-      w.fx.push(new Ring(cx, cy, 8, 90, 0.45, VERMILION, 5));
-      w.fx.push(new Ring(cx, cy, 4, 56, 0.35, INK, 4));
-      w.particles.ink(cx, cy, this.facing, -0.3, 22, INK, 420);
+      this.body.bloody = 1;
       if (e.bleeds) {
+        w.particles.pulse(() => ({ x: e.cx, y: e.cy - 4 }), this.facing, -0.2, 1.1, 0.17, 1.1);
         // Sekiro's signature: the deathblow fountain
         w.particles.blood(cx, cy, this.facing, -0.3, 40, 1.35);
         w.particles.fountain(() => ({ x: e.cx - this.facing * 2, y: e.cy - 8 }), 0.75, -this.facing * 0.3, 4);
         sfx.play('spurt');
       } else w.particles.ink(cx, cy, this.facing, -0.3, 16, VERMILION, 360);
-      w.fx.push(new TextPop(cx, e.y - 14, 'Deathblow', GOLD, 11, 1));
       e.deathblow(w);
       this.gainChakra(20);
     }
     if (this.t >= 42) { this.dbTarget = null; this.setState('normal'); }
   }
 
+  /** A deathblow scene, played: he goes where it puts him, the foe moves as it moves him, and its moments land. */
+  private stKill(w: World) {
+    const k = this.kill!, e = k.e, d = k.def, t = this.t;
+    const end = () => {
+      if (e.slain) { e.slain = null; e.invuln = false; }
+      this.kill = null; this.dbTarget = null; this.silent = null; this.vx = 0;
+      this.setState('normal');
+    };
+    if (e.removed || (e.dead && !e.fell)) { end(); return; }
+    if (e.slain) e.slain.t = t;
+    const [px, py] = pathAt(d, t, k.from), tx = e.cx + this.facing * px, ty = e.feetY - py;
+    this.vx = clamp((tx - this.cx) / DT, -900, 900);
+    const aloft = py > 0.5 || (t < d.path[0][0] && k.from[1] > 0.5);
+    if (aloft) { this.vy = clamp((ty - (this.y + this.h)) / DT, -900, 900); this.onGround = false; } else this.applyGravity();
+    this.physics(w);
+    for (const b of d.beats) if (b.t === t) this.killBeat(w, b);
+    if (this.bladeIn() && e.bleeds && t % 3 === 0) { // the point, out through the far side, runs with blood
+      const tip = this.toWorld(this.joints.swordTip);
+      w.particles.blood(tip.x, tip.y, this.facing * 0.1, 1, 3, 0.3);
+    }
+    // the shake: the blood on the blade is thrown off in one flick
+    const flick = d.trail[d.trail.length - 1][0] + 2;
+    if (t === flick && this.body.bloody > 0.3) {
+      const b0 = this.toWorld(this.joints.swordBase), b1 = this.toWorld(this.joints.swordTip);
+      for (let s = 0.45; s <= 1; s += 0.11) w.particles.blood(b0.x + (b1.x - b0.x) * s, b0.y + (b1.y - b0.y) * s, this.facing * 0.7, 0.9, 3, 0.55 + s * 0.4);
+      sfx.play('swish', 0.5);
+      this.body.bloody = 0.2;
+    }
+    if (t === d.dies && !e.dead) {
+      e.slain = null; e.invuln = false; e.fell = d.fall;
+      e.deathblow(w);
+      if (!e.dead) e.fell = null; // (one with lives to spare gets up again)
+    }
+    if (t >= d.len) end();
+  }
+
+  private killBeat(w: World, b: Beat) {
+    const k = this.kill!, e = k.e, at = b.at ?? [0, 30];
+    const sx = e.killScale * (e.looks?.broad ?? 1), sy = e.killScale * (e.looks?.tall ?? 1);
+    const where = () => ({ x: e.cx + e.facing * at[0] * sx, y: e.feetY - at[1] * sy }), { x, y } = where();
+    const [dx, dy] = b.spray ?? [0.5, -0.3], bx = dx * this.facing;
+    const bleed = (n: number, power: number) => (e.bleeds ? w.particles.blood(x, y, bx, dy, n, power) : w.particles.ink(x, y, bx, dy, n, VERMILION, 300));
+    const cut = () => {
+      sfx.play('flesh', 0.85); sfx.play('spurt', 0.4); w.time.stop(6); w.camera.addTrauma(0.25); w.camera.kick(0.03);
+      bleed(22, 1.1); input.rumble(120, 0.5, 0.6); this.body.bloody = Math.max(this.body.bloody, 0.6);
+      if (e.bleeds) w.particles.pulse(where, bx, dy, 0.45, 0.15, 0.7);
+    };
+    switch (b.kind) {
+      case 'grab': sfx.play('cloth', 0.9); w.camera.addTrauma(0.12); input.rumble(80, 0.3, 0.3); break;
+      case 'shield': if (e.killBeat(w, 'shield')) w.time.stop(6); else cut(); break;
+      case 'cut': cut(); break;
+      case 'stab': sfx.play('flesh'); sfx.play('spurt', 0.7); w.time.stop(7); w.camera.addTrauma(0.25); bleed(30, 1.2); this.body.bloody = 1; break;
+      case 'out':
+        sfx.play('flesh', 0.7); sfx.play('spurt', 0.5); w.camera.addTrauma(0.15); bleed(20, 1); this.body.bloody = 1;
+        if (e.bleeds) w.particles.pulse(where, bx, dy, 0.8, 0.2, 0.7);
+        break;
+      case 'sheathe': sfx.play('sheathe'); break;
+      case 'burst':
+        sfx.play('spurt'); sfx.play('flesh', 0.8); bleed(55, 1.45); w.camera.addTrauma(0.4);
+        if (e.bleeds) { w.particles.fountain(where, 1.1, bx * 0.3, 4); w.particles.pulse(where, -bx, -0.4, 1.2, 0.18, 1); }
+        break;
+      case 'kill':
+        if (k.quiet) {
+          // no clash, no shout: a held breath, a fountain, and the next foe none the wiser
+          w.time.stop(12); w.time.slowmo(0.5, 0.3);
+          w.camera.addTrauma(0.35); w.camera.kick(0.07);
+          sfx.play('flesh'); sfx.play('spurt');
+          input.rumble(220, 0.5, 0.9);
+          bleed(36, 1.25);
+          if (e.bleeds) { w.particles.fountain(where, 0.6, bx * 0.35, 2.8); w.particles.pulse(where, bx, dy, 1.5, 0.2, 0.9); }
+        } else {
+          w.time.stop(14); w.time.slowmo(0.6, 0.25);
+          w.camera.addTrauma(0.7); w.camera.kick(0.08);
+          sfx.play('deathblow'); sfx.play('flesh');
+          input.rumble(320, 1, 1);
+          if (e.bleeds) {
+            bleed(44, 1.4); sfx.play('spurt');
+            w.particles.fountain(where, 0.8, bx * 0.3, 3.2);
+            w.particles.pulse(where, bx, dy, 1.5, 0.2, 0.95);
+          } else w.particles.ink(x, y, bx, dy, 30, VERMILION, 380);
+        }
+        this.body.bloody = 1;
+        this.gainChakra(20);
+        break;
+    }
+  }
+
   /** The silent kill lands: no clash, no shout. A held breath, a fountain, and the next foe none the wiser. */
   private silentStrike(w: World, e: Enemy) {
     w.time.stop(12);
     w.time.slowmo(0.5, 0.3);
-    w.screenFlash('#16120f', 0.5);
     w.camera.addTrauma(0.35);
+    this.body.bloody = 1;
     w.camera.kick(0.07);
     sfx.play('flesh');
     sfx.play('spurt');
@@ -1474,7 +1611,6 @@ export class Player implements Body {
       w.particles.blood(cx, cy, this.silent === 'above' ? 0 : this.facing, this.silent === 'above' ? -1 : -0.2, 34, 1.2);
       w.particles.fountain(() => ({ x: e.cx + this.facing * 2, y: e.cy - 8 }), 0.7, this.facing * 0.35, 3.4);
     }
-    w.fx.push(new TextPop(cx, e.y - 14, 'Silent Kill', '#e8483a', 10, 1));
     e.deathblow(w);
     this.gainChakra(20);
   }
@@ -1511,9 +1647,16 @@ export class Player implements Body {
   private answerPeril(w: World) {
     const free = this.state === 'normal' || this.state === 'attack' || this.state === 'parry' || this.state === 'dash';
     if (!free || this.blockStun > 0) return;
+    if (this.onGround) this.perilJump = false;
     const foe = this.kickTarget(w);
     if (foe && (input.buffered('jump', 6) || input.buffered('attack', 6))) {
       input.consume('jump'); input.consume('attack');
+      this.startKick(foe);
+      return;
+    }
+    // the jump counter: he jumped the low attack, so as it comes he lands on the attacker's back and kicks off
+    if (foe && this.perilJump && this.state !== 'dash' && foe.perilousT >= foe.perilHit - 8) {
+      this.perilJump = false;
       this.startKick(foe);
       return;
     }
@@ -1567,7 +1710,7 @@ export class Player implements Body {
     w.time.slowmo(0.3, 0.35);
     w.camera.addTrauma(0.35);
     w.screenFlash('#fff6e0', 0.3);
-    w.fx.push(new TextPop(this.cx, this.y - 14, 'Jump Kick', GOLD, 12, 1));
+    w.fx.push(new TextPop(this.cx, this.y - 14, 'Jump Counter', GOLD, 12, 1));
     w.fx.push(new Ring(e.cx, e.y + 4, 4, 46, 0.3, CREAM, 3));
     w.particles.sparks(e.cx, e.y + 4, 16, GOLD, -Math.PI / 2, 2.6, 320);
     input.rumble(160, 0.7, 0.8);
@@ -1610,6 +1753,7 @@ export class Player implements Body {
   startMikiri(w: World, attacker: Enemy | null, dir: number) {
     this.setState('mikiri');
     this.counterFoe = attacker;
+    this.pinCut = !!attacker && attacker.stampCut > 0;
     this.facing = -dir || this.facing;
     this.vx = 0;
     this.vy = Math.min(this.vy, 0);
@@ -1635,7 +1779,7 @@ export class Player implements Body {
     w.camera.addTrauma(0.45);
     w.camera.kick(0.06);
     w.screenFlash('#fff6e0', 0.3);
-    w.fx.push(new TextPop(this.cx, this.y - 14, 'Blade Pinned', GOLD, 11, 1));
+    w.fx.push(new TextPop(this.cx, this.y - 14, e?.pinName ?? 'Blade Pinned', GOLD, 11, 1));
     w.fx.push(new Ring(foot.x, foot.y - 1, 4, 52, 0.3, CREAM, 3));
     w.fx.push(new BurstLines(foot.x, foot.y - 2, 8, 12, 42, 0.22, INK));
     w.particles.sparks(foot.x, foot.y - 3, 26, GOLD, -Math.PI / 2, 2.8, 380);
@@ -1649,14 +1793,26 @@ export class Player implements Body {
     const e = this.counterFoe;
     if (e && !e.dead && this.t < T.mikiriStomp) {
       // slide in so the stamp lands on the shaft, however far out the dash was answered
-      const tx = e.cx - this.facing * (e.w / 2 + 26);
+      const tx = e.cx - this.facing * (e.w / 2 + e.pinReach);
       this.vx = (tx - this.cx) * this.facing > 0 ? clamp((tx - this.cx) * 18, -620, 620) : 0;
     } else this.vx = approach(this.vx, 0, 5200 * DT);
     this.applyGravity();
     this.physics(w);
     if (this.t === T.mikiriStomp) this.mikiriStomp(w);
+    // the spear held down under his foot, he cuts down at the man holding it
+    if (this.pinCut && e && !e.dead && this.t === T.mikiriCut) {
+      const fy = this.y + this.h, reach = 58, x = this.facing > 0 ? this.cx : this.cx - reach;
+      w.addHitbox(hitbox({
+        x, y: fy - 62, w: reach, h: 60, team: 'player', owner: this, hitSet: new Set(),
+        damage: e.stampCut, kbx: this.facing * 120, kby: -40, hitstop: 9, shake: 0.4, kind: 'heavy', srcX: this.cx,
+      }));
+      w.fx.push(new SlashArc(this.cx + this.facing * 10, fy - 30, 34, this.facing > 0 ? -1.9 : Math.PI + 1.9, this.facing > 0 ? 0.9 : Math.PI - 0.9, 7, 0.16, CREAM));
+      sfx.play('swishHeavy');
+      sfx.play('fleshHeavy', 0.8);
+      w.camera.addTrauma(0.3);
+    }
     if (this.t >= T.mikiriFrames) this.setState('normal');
-    else if (this.t >= T.mikiriStomp + 5) this.tryActions(w);
+    else if (this.t >= (this.pinCut ? T.mikiriCut + 3 : T.mikiriStomp + 5)) this.tryActions(w); // (a cut off a pinned spear is seen through first)
   }
 
   private stSkill(w: World) {
@@ -1680,6 +1836,7 @@ export class Player implements Body {
   }
 
   hurt(w: World, dmg: number, dir: number) {
+    this.dodgeT = 0;
     if (this.state === 'skill') { this.skill?.end?.(this, w); this.skill = null; }
     // caught mid-swing: a counter-hit. Trading blows is how you lose.
     const counterHit = this.state === 'attack' && !!this.atk && this.t < this.atk.startup + this.atk.active + 4;
@@ -1749,8 +1906,22 @@ export class Player implements Body {
   }
 
   // ───────────────────────────────────────────── drawing
+  /** True while the blade is inside the foe of a deathblow scene: then it is drawn under him (see World.draw). */
+  bladeIn(): boolean {
+    return this.state === 'deathblow' && !!this.kill && !!this.kill.def.inside?.some(([a, b]) => this.t >= a && this.t < b);
+  }
+
+  /** The blade on its own, drawn before the foe it is in, so his body hides the middle and the point comes out the far side. */
+  drawBladeUnder(ctx: CanvasRenderingContext2D, alpha: number) {
+    const ix = (this.px - this.x) * (1 - alpha), iy = (this.py - this.y) * (1 - alpha);
+    const frame = this.bodyFrame(this.animClock / 60);
+    if (alpha < 1 && this.prevJoints !== this.joints) frame.j = lerpJoints(this.prevJoints, this.joints, alpha);
+    this.body.drawBlade(ctx, frame, ix, iy);
+  }
+
   draw(ctx: CanvasRenderingContext2D, alpha: number) {
     const ix = (this.px - this.x) * (1 - alpha), iy = (this.py - this.y) * (1 - alpha);
+    this.body.hideBlade = this.bladeIn();
     const feetX = this.cx + ix, feetY = this.y + this.h + iy;
 
     let a = 1;

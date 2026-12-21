@@ -23,6 +23,8 @@ import { LevelDef, AreaDef, EntitySpawn, SpawnType } from './level/level01';
 import { RestFire } from './level/checkpoint';
 import { Anchor, anchorState } from './player/grapple';
 import { spawnEntity } from './level/spawner';
+import { Loot, Purse } from './level/loot';
+import { CanopyBack } from './render/canopyArt';
 
 export const DT = 1 / 60;
 
@@ -34,8 +36,12 @@ export interface Actor {
   veil?: { x: number; y: number; r: number };
 }
 
+/** What is painted behind a level that is not a stage. */
+export interface Backdrop { drawBack(ctx: CanvasRenderingContext2D, cam: Camera, viewW: number, viewH: number, dt: number): void }
+
 export class World {
-  map: TileMap;
+  level!: LevelDef;
+  map!: TileMap;
   player: Player;
   enemies: Enemy[] = [];
   projectiles: Projectile[] = [];
@@ -46,8 +52,13 @@ export class World {
   lastHitboxes: Hitbox[] = [];
   camera = new Camera();
   time = new TimeCtl();
-  levelR: LevelRenderer;
+  levelR!: LevelRenderer;
   stage: StageArt | null = null;
+  /** the sky of a tile level */
+  back: Backdrop | null = null;
+  /** pran, gold and relics: kept from level to level */
+  purse = new Purse();
+  loot!: Loot;
   /** title screen: the place without the people */
   bare = false;
   private quietT = 0;
@@ -57,10 +68,10 @@ export class World {
   dev = { chakra: false, health: false, stock: false, waves: true };
   /** foes put here by hand; those still standing when the player dies are put back */
   private bench: { s: EntitySpawn; e: Enemy }[] = [];
-  shrines: RestFire[];
-  anchors: Anchor[];
+  shrines!: RestFire[];
+  anchors!: Anchor[];
   private hookLook = 0;
-  checkpoint: Vec;
+  checkpoint!: Vec;
   frame = 0;
 
   flashColor = '#fff';
@@ -79,19 +90,38 @@ export class World {
   areaTitleT = 0;
   private visited = new Set<string>();
 
-  constructor(public level: LevelDef) {
-    this.map = level.map;
+  constructor(level: LevelDef) {
     this.player = new Player(level.spawn.x, level.spawn.y);
-    this.levelR = new LevelRenderer(this.map);
+    this.load(level);
+  }
+
+  /** Put him in this level, at its start, with everything in it new. What he carries (the purse) he keeps. */
+  load(level: LevelDef) {
+    this.level = level;
+    this.map = level.map;
+    this.levelR = new LevelRenderer(this.map, level.theme ?? 'temple');
+    this.stage = null;
+    this.back = !level.stage && level.theme === 'jungle' ? new CanopyBack(this.map.pxH) : null;
     this.paintPlace();
+    this.particles = new Particles();
     this.particles.solid = (x, y) => this.map.solidAt(x, y);
+    this.enemies = []; this.projectiles = []; this.actors = []; this.fx = []; this.hitboxes = []; this.lastHitboxes = [];
+    this.bench = []; this.wave = 0; this.hookLook = 0; this.quietT = 0;
+    this.boss = null; this.bossActive = false; this.bossDefeated = false; this.duel = null; this.duelDefeated = false; this.victoryT = 0;
+    this.area = null; this.card = null; this.areaTitleT = 0; this.visited = new Set();
     this.anchors = level.anchors.map((a) => new Anchor(a.x, a.y, this.map));
     this.shrines = level.shrines.map((s) => new RestFire(s.x, s.y));
     if (this.shrines[0]) this.shrines[0].lit = true;
     this.checkpoint = this.shrines[0]?.seat ?? { ...level.spawn };
+    this.loot = new Loot(level.id ?? 'level', level.loot ?? [], this.purse);
+    const p = this.player;
+    if (p.state !== 'normal') p.setState('normal');
+    p.hp = p.hpGhost = T.maxHp;
+    p.place(level.spawn.x, level.spawn.y);
+    p.lastSafe = { x: p.x, y: p.y };
     this.spawnEnemies();
     this.pickRoom();
-    this.camera.snap(this.player.cx, this.player.cy);
+    this.camera.snap(p.cx, p.cy);
   }
 
   /** Put up the chosen backdrop (see render/places). */
@@ -196,6 +226,8 @@ export class World {
     this.actors = []; // (one may leave another behind it: a ball, its smoke)
     this.actors = [...acting.filter((a) => a.update(this)), ...this.actors];
     this.resolveHits();
+    this.loot.update(this, DT);
+    this.purse.tick();
     this.unlimited();
     this.lastHitboxes = this.hitboxes;
 
@@ -268,6 +300,7 @@ export class World {
     const p = this.player;
     for (const hb of this.hitboxes) {
       if (hb.team === 'player') {
+        this.loot.strike(this, hb);
         for (const e of this.enemies) {
           if (e.dead || hb.hitSet.has(e)) continue;
           if (overlap(hb, e.hurtbox())) {
@@ -357,10 +390,10 @@ export class World {
   }
 
   /** The boss whose bar is shown at the bottom of the screen, if any. */
-  get hudBoss(): (JadeSentinel | Kagero) | null {
+  get hudBoss(): Enemy | null {
     if (this.bossActive && this.boss && !this.boss.dead) return this.boss;
     if (this.duel && this.duel.engaged && !this.duel.dead) return this.duel;
-    return null;
+    return this.enemies.find((e) => e.isBoss && e.engaged && !e.dead) ?? null;
   }
 
   get tint(): number {
@@ -378,6 +411,10 @@ export class World {
 
   respawn() {
     const p = this.player;
+    // his breath stays where he last stood; whatever was waiting from the time before is gone
+    const purse = this.purse;
+    purse.lost = purse.pran > 0 ? { x: p.lastSafe.x + p.w / 2, y: p.lastSafe.y + p.h, pran: purse.pran, level: this.level.id ?? 'level' } : null;
+    if (purse.pran > 0) { purse.pran = 0; purse.pranT = 0; }
     p.hp = T.maxHp;
     p.hpGhost = T.maxHp;
     p.used = {};
@@ -425,15 +462,19 @@ export class World {
     } else {
       this.levelR.draw(ctx, v.x, v.y, v.w, v.h, DT);
       this.levelR.drawGates(ctx, this.map.gateLocked, this.frame / 60);
+      if (this.bare) { ctx.restore(); return; }
     }
     this.particles.drawDecals(ctx);
+    this.loot.drawBack(ctx, this);
     for (const s of this.shrines) s.draw(ctx, this);
     for (const a of this.anchors) a.draw(ctx, anchorState(this, a), this.frame / 60);
     drawSigns?.(ctx);
     for (const f of this.fx) if (!f.front) f.draw(ctx);
-    for (const e of this.enemies) e.draw(ctx, alpha, this);
+    const inside = this.player.bladeIn() ? this.player.kill?.e : null;
+    for (const e of this.enemies) { if (e === inside) this.player.drawBladeUnder(ctx, alpha); e.draw(ctx, alpha, this); }
     for (const a of this.actors) a.draw(ctx);
     for (const pr of this.projectiles) pr.draw(ctx);
+    this.loot.drawFront(ctx, this);
     this.player.draw(ctx, alpha);
     for (const f of this.fx) if (f.front) f.draw(ctx);
     const pl = this.player;

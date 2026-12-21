@@ -26,6 +26,7 @@ npm run typecheck
 | Second jump (the stick steers it) | Space in the air | A in the air |
 | Attack (W/S aim; in the air above a lantern or spikes it strikes down automatically) | **Left click** · J | RB / R1 |
 | Deflect (tap) · Guard (hold) | **Right click** · L | LB / L1 |
+| High deflect · high guard | **W** (+ A / D) with deflect | Stick up (+ left / right) + LB |
 | Grappling hook (where a level has gold rings; the arena has none) | **F** · O | Y / Triangle |
 | Ground sweep | S + attack, on the ground | Stick down + RB |
 | Stealth: enter · leave | S · W, jump or dash | Stick down · stick up, A or B |
@@ -67,6 +68,10 @@ The on-screen prompts switch to the last device you used.
    - **Ground sweep:** down + attack. A low cut along the ground (13 damage). It passes under a raised guard, knocks light foes down and costs heavy ones a little posture, but takes longer to recover from than a slash.
    - **Thrust:** hold attack. The hero lifts the hilt to his cheek in both hands, elbow high, the blade one straight level line at the enemy, then drives the point through a raised guard or past a shield (22 damage, extra posture, the foe staggers). It takes about half a second to come out and is easy to punish, and a duelist who has seen one in the last 4 s turns the next aside.
 4. **Spend chakra** on skills. Normal hits build chakra slowly (5 of 100 per hit), parries fast.
+5. **Dodge away, not through.** The dash slips a blow for its first 10 frames (`T.dashIFrames`, kept in `Player.dodgeT`) **only if it is moving away from where the blow comes from** (`srcX` of the hitbox, or the projectile's tail). Dashed into, a blow lands as if you had stood still. Being hit ends the dodge.
+   - **Why:** this is a parry game. Blows are met with the blade; the dash is for leaving, as with Sekiro's grabs and sweeps, not for passing through a swing untouched. Some designers argue that a dash with invulnerability defeats the point of dodging, since you can dash straight through anything.
+   - **The one exception is the 危 thrust:** dashing into it is the stamp counter (Mikiri), checked before the dodge.
+   - Leaving is still safe: the dash covers about 94 px in 12 frames, so a dodge away from a grab or a lightning strike carries you out of reach.
 
 Every attack has its frame data (startup, active and recovery frames) in `src/player/combat.ts`. Jump, dash and parry can cancel the recovery after an attack, and attack presses are buffered for 9 frames.
 
@@ -83,10 +88,23 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
 
 **Enemies**
 - Every enemy has a posture bar under its health bar. It grows from the centre and turns red as it fills.
+- **The high guard (Up with deflect).** The blade goes flat over the head. Up+Left or Up+Right turns Sen to that side first, and a held guard follows the stick.
+  - A shot falling steeply (more than about 35 degrees) is met only by the high guard, turned to the side it comes from. Straight down, either side will do.
+  - The high guard leaves level shots to the ordinary one. Blows of the blade meet either guard.
+  - So a foe or boss that shoots from above (the Lantern Archer from close under it, a later boss from the upper left or right) asks for the high guard. Try it with **Shots from above** in the dev panel.
 - **Deflects** fill it most (`enemyDeflectPostureMult`). Hits that land fill it a little (`hitPostureMult`). A **Mikiri** fills 30% and a **jump kick** 30%.
 - Posture recovers after a short pause, and **more slowly at low health**. Wounding a foe makes breaking it easier.
 - **Full posture = broken.** It kneels for about 2 s with a red seal, and **Attack** performs a **Deathblow**.
   - The Jade Sentinel has **two Deathblow marks**. The first cracks it into phase 2.
+  - **No word and no ring on a Deathblow: its weight is the gore.** The kill opens an artery that jets in beats, the point runs with blood while it is inside, the blade stays red until the shake-off flings it away, and a pool spreads under the body.
+  - **Every foe has its own Deathblow scenes, one from the front and one from behind** (`src/combat/kills.ts`). Each scene holds both bodies' keys side by side, so the blade and the wound stay in time. The foe is held in the scene (`slain`), falls on his back or face down, and lies a moment before the ink takes him.
+    - **The side is wherever Sen stands.** A broken foe attacked from behind gets the takedown from behind, not the front kill.
+    - While the blade is inside a foe it is drawn under his body, so it vanishes into him and the point comes out the far side, dripping.
+    - Padati: a rising cut, then a cut straight down that drops him to his knees. From behind (the takedown): a hand clamped over his mouth, a short struggle, the blade driven up through his back and out of his chest, held until he goes still, carried down to the ground, and only then drawn out.
+    - Dhalait: his shield is cut out of his hand, then the thrust goes through him. From behind: a hand over his mouth pulls his head back, one cut across his throat, and he is let down to the ground while he claws at it.
+    - Gadadhar: on his knees he is still tall, so the hero leaps and drives the point into his collarbone. From behind: a cut behind the knee, then the point into his neck.
+    - Dvarapala: a rising cut, a cut down, then a low cut right through and past him; he falls only after the blade is shaken clean. From behind: a leap onto his back and a ride down.
+    - Older foes without scenes of their own get the Padati's front kill while held still, and the old blow from behind.
   - Duelists (Ronin, Oni, Sentinel) shrug off chip damage (`vitalityMult`): you win by posture, not by trading blows.
 
 **Spam is answered**
@@ -101,13 +119,23 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
 - A timed **deflect** costs little posture and never breaks you.
 - A held guard re-raises on its own after any interruption. Tap again while guarding to deflect the next blow.
 
-**Perilous attacks** are the marked exception, and cannot be guarded. The Dvarapala has none; the older enemies in the lab do. Each kind has its own colour, shape, word and sound, so the answer can be read at a glance (`src/ui/perilCue.ts`):
+**Perilous attacks** are the marked exception, and cannot be guarded. The Dvarapala has none; the older enemies in the lab and the bosses do.
+
+**How they're shown (the Sekiro way, the default):**
+- **One sign for every kind:** a red 危 flares over the attacker as the windup starts and is gone before the blow, with one shared sound.
+- **The answer is read from the body.** Three rules hold for every foe; the tutorial before the first boss will teach them:
+  - **Sweep → jump:** in the windup the attacker gets low, its weapon or body down near the ground, and grit flies. If it goes to the ground, leave the ground. Foes that don't draw their own tell kick grit forward along the floor through the windup (`Enemy.groundTell`).
+  - **The jump counter:** jump while a low 危 attack is coming and you're close to the attacker. As the blow comes, Sen lands on its back and kicks off it ("Jump Counter"): a big piece of posture and a long stagger. Jumping again or attacking in the air still triggers it the old way.
+  - **Thrust → Mikiri:** the point drawn back level, aimed at you.
+  - **Grab → dash away:** weapon away or hands thrown open, the body pulled back to spring.
+- **Why:** a coloured badge per kind told the answer before the body did, so nobody learned to read the windup. The amber sweep badge also marked the ground around the attacker even when he leapt somewhere else.
+- **The old teaching aids are still there.** Dev panel → **Danger hints** brings back the coloured badges, the ground they cover, the answer over the hero and the touch-button labels:
 
 | Kind | Badge over the enemy | On the ground | Answer | Reward |
 |---|---|---|---|---|
 | Thrust | Red diamond, arrow pointing at you | The lane the point will travel | **Dash into it** (Mikiri) | Posture +30%, a long stagger with the weapon pinned to the ground |
-| Sweep | Amber plate, curved arrow | The disc the blade will cover | **Jump**, then **jump again** to kick off its head | Posture +30%, stagger, a bounce up |
-| Grab | Violet | none | **Dash away** or through | The Oni Monk slams the hero for 26 |
+| Sweep | Amber plate, curved arrow | The disc the blade will cover | **Jump** close to it: Sen lands on it and kicks off (the jump counter) | Posture +30%, stagger, a bounce up |
+| Grab | Violet | none | **Dash away** (a dash into it is caught) | The Oni Monk slams the hero for 26 |
 
 - **Prompt over the hero:** the key and the action ("Shift INTO IT") with a bar that runs out with the window.
 - **One shared windup** (`T.perilWindup`, 44 frames) for every foe's thrust. Sweeps are 4 frames shorter, and Kagerō is faster in phase 2.
@@ -418,6 +446,208 @@ A fighting-game stage: one flat floor 640 px long, closed at both ends. The pict
 - **Floor:** drawn as a plane in perspective. Fighters have soft contact shadows, which shrink as they jump.
 - **Waves** (`waves` in `court.ts`): one Padati on patrol, then two, then the Dhalait, then the Gadadhar, then the Dvarapala, then round again. 5 s after the last foe of a wave falls the next walks in from the far end, unless you are beside the fire. If you die you retry the same wave.
 - **Another place:** write a class that fits `StageArt` (`stage.ts`) and add it to `PLACES`.
+
+## Canopy Climb (`src/level/canopy.ts`): the first level built to be played through
+The flat court stays the testing ground. This is the first level about going up: one clearing 64 x 64 tiles (2048 px each way), climbed from the forest floor to a shrine in the crowns. The camera's room is the whole clearing.
+
+- **Measured against the hero** (`jumpsim`): a jump rises 103 px (3.2 tiles) and carries 141 px from a run. With the second jump it rises about 189 px (5.9 tiles) and carries up to 255 px (8 tiles). So:
+  - stepping branches rise 3 tiles with a gap of at most 3;
+  - the one bigger step, from the Root Bridge to the carved stone, rises 5 (the second jump);
+  - the thorn pit is 5 wide (a running second jump);
+  - the hook branch is 7 above the terrace, out of any jump, and its ring is 260 px up, inside the hook's 280.
+- **Route:** Forest Floor (row 58) → three branches → Fallen Shrine (49, right) → three branches → Root Bridge (40, left, a rest fire on its stone) → carved stone → Banyan Terrace (29, right) → four branches → Canopy Shrine (17, left, the Dvarapala).
+- **Side ways, each paid with a relic:**
+  - past the thorns;
+  - drop through the bridge onto a hidden branch;
+  - the hook ring;
+  - the wall-kick shaft behind the terrace, entered by a gap under its wall (two of his heights, so the first kick can't carry him back out);
+  - two branches above the shrine.
+- **Foes** keep to their ledge: a grounded foe already won't walk off a drop deeper than about 100 px. Several are `posted` facing away from the way the player comes, for silent kills.
+- **Rest fires:**
+  - the start;
+  - the Root Bridge's stone;
+  - the foot of the shaft, past the terrace's foes rather than among them.
+
+### The look (`src/render/canopyArt.ts`, `LevelRenderer` with `theme: 'jungle'`)
+- **Backdrop:** three distances of trunks, each painted once onto a strip that repeats sideways and is only as tall as that distance ever shows. Far strips move least, so theirs are shortest. Mist lies between them. Light shafts from the canopy grow stronger the higher he climbs; fireflies gather near the dim floor. The whole sky goes from crown light to green dusk with the camera's height.
+- **Tiles:** stone is darker and greener, with moss on the rim and fern leaves on top. A one-way tile is a length of branch: bark, a stub, a twig and a spray of leaves at each free end, and creepers under it. Nothing on the top line grows tall enough to hide a foot. Creepers hang under stone too, in place of the temple's lamps.
+
+### Pran, gold and relics (`src/level/loot.ts`)
+- **Purse** (on `World`, kept across `World.load`):
+  - pran and gold;
+  - the relics found, as `level:relic`;
+  - the pran lost on dying, with where and in which level.
+- **Pran:** each fallen foe gives his worth (`WORTH`, by name: Padati 30, Dhalait 45, Gadadhar 60, Dvarapala 160). It leaves the body as 3 to 10 wisps that arc out and home in on him; it is counted as each one arrives. Practice targets give none. Resting brings foes back, so pran can be farmed, as in a souls game.
+- **Death:** `respawn()` leaves all his pran at his last safe footing, as a pale flame. Touching it gives it back. Dying again replaces it, with nothing if he had nothing, so the old one is gone.
+- **Gold:** whole coins (big ones worth 5). They are thrown out, fall, bounce and settle on stone or branch, and are pulled in once he is within 80 px.
+  - Pots: 4–9 gold.
+  - The chest: 60 gold, in two strikes.
+  - Foes: a 60% chance of a little.
+- **Breaking:** any of his hitboxes breaks a pot or strikes the chest, fire included (`Loot.strike` from `resolveHits`).
+- **Relics:** walk into one. It shows its name and count and holds the frame for an instant. Each of the five is drawn as itself: conch, rudraksha beads, peacock feather, temple bell, lotus seal.
+- **HUD:** under the bars, the pran flame and count, any pran waiting where you fell, the gold coin and count, and one diamond per relic in the level. A number that has just grown burns white for a moment.
+- **Levels and places** (`render/places.ts`, `main.ts`): a place now names its level. Choosing one in another level calls `World.load`, which resets the level and its foes, loot and fires but keeps the hero and his purse.
+
+## Vrika, Wolf of the Low Tide (boss, `src/enemies/vrika.ts`, `src/level/shore.ts`, `src/render/shore.ts`)
+A temple guard cursed into the wolf, who comes out of the sea on full-moon nights. His fight is on **the Moonlit Shore**: wet sand under a full moon, the moon's light lying across the water, an old shore temple on the headland, palms and rocks in silhouette. Choose it where you choose the place (F), or spawn him from the dev panel's Bosses row.
+
+**What we took from research:**
+- **Silhouette first:** a werewolf should read as a monster filled in solid black, with a mix of human and predator proportions.
+- **One visual language, held every time:** each tell always means the same answer (Ben Mazur's GDC talk on Death's Gambit).
+- **Every attack has a tell, an active window and a recovery,** and the length of the tell sets the difficulty (Game Maker's Toolkit on Cuphead's bosses).
+- **Sekiro:** one danger sign for all unblockable attacks; the type is read from the animation.
+
+**The look** (second version, after the first was "bad"):
+- **Drawn the game's way:** shapes in rim-lit layers with fine detail lines, like the Dvarapala.
+- **Build:** lean and sinewy. Tapering muscled limbs, arms that hang to his knees, thin legs up on their toes, a deep chest with ribs showing over a narrow waist.
+- **Fur:** dark umber. The heavy mane flows back from his shoulders in strands tipped with silver, and lifts with his hackles. A long tail, the same.
+- **Head:** a long wolf's head with tall ears that flatten when he attacks, a hinged jaw with fangs, and one glowing almond eye that leaves a streak.
+- **What's left of the man:** iron cuffs on both wrists and the rag of a saffron dhoti.
+- **Phase 2:** the moon turns to blood, the eye goes red, and red cracks of the curse open in his chest and arm.
+- **Size:** 1.4× scale, nearly twice Sen's height when he stands.
+
+**Reading him: the height of his body tells the answer.**
+
+| The body says | Answer |
+|---|---|
+| **He sinks to the ground**: belly and chin in the sand, arms flat along it, trembling and growling, dust at his jaw (+危) | **Jump.** Jump while he's close and you get the **jump counter**: Sen lands on his back as the blow comes and kicks off it, for a fifth of his posture and a long stagger. His hurtbox drops while he's low, so you land on him. |
+| **He rears up tall** with his arms thrown wide, front and back (+危) | **Dash away** from the pounce |
+| An arm cocked behind his head, both arms straight up, the head drawn back with the jaws open, or coiled with both arms up | **Deflect** |
+
+**One rule for the fight: while his moonlight is in the air, he does not come in.** While shards are falling or waves are running through the sand, he keeps about 170 px off and circles. In the bot fights he never started a blow while one of his projectiles was out.
+
+| Move | Tell (frames to the blow) | Answer | Damage |
+|---|---|---|---|
+| Rending string: near arm, far arm (and on) | arm cocked high behind the head (30; later blows of a string on a 20–21 beat) | deflect each | 14 |
+| Cleave | up on his toes, both arms straight up (42). It may hang at the top for 12 or 20 frames, trembling: his one timing trick, always on the same move | deflect; at the end of a string it staggers him | 20 |
+| Fang lunge, then sometimes a snap | head back, jaws wide (36); the snap follows 16 later | deflect both | 20, 12 |
+| Turnabout | Sen gets behind him as he recovers: he spins with a backhand (24) | deflect | 14 |
+| Pouncing dive | coiled, arms up (24), then a high leap onto Sen | deflect as he lands; it staggers him | 20 |
+| **Tide rake** | 危, **sinks to the ground** (held to frame 42), then one arm sweeps low across the sand (46) | **jump** (counter) | 22 |
+| **Earth split** | 危, **sinks to the ground**, rears up for an instant, then smashes the sand (48): waves split both ways | **jump** (counter, or jump the waves) | 22, waves 16 |
+| Moon shards | a leap up beside Sen; he hangs against the sky and throws 3 | high guard (Up + toward + deflect) sends them back into him | 11 each |
+| Pounce | 危, **rears up tall, arms thrown wide** (40) | dash away | 30, then a maul for 8 |
+
+**Strings (phase 1):**
+- rend–rend–cleave;
+- rend–rend–fang;
+- rend–rake (deflect, then jump);
+- rend–rend–split;
+- a lone cleave, fang, rake or split;
+- fang–snap.
+
+**Phase 2: the blood moon.**
+- **Speed:** windups are 12% shorter and his recovery is quicker.
+- **New strings:**
+  - **the frenzy:** rend–rend–rend–cleave–rake, so deflect four, then jump;
+  - rend–rend–rend–fang–snap;
+  - a two-blow string that ends in a pounce;
+  - fang–split.
+- **Moonfall:** he springs to the far side, howls, and six shards fall on Sen from the upper left and right, each warned by a glint. He stays howling until the last is gone.
+- **Tide wave:** the rake throws a wave of sand on along the ground. Jump it too.
+- **Double dive and second pounce:** the dive comes twice; if the pounce misses he wheels round and goes again, faster (26).
+
+**He reacts:**
+- **To a flask:** drinking within 320 px is answered at once, with a fang lunge from far off or a rend up close.
+- **To being outflanked:** getting behind him while he recovers draws the turnabout.
+- **To his own posture:** with it above 45% after a string, he often hops back to steady himself.
+
+**Two deathblows.** Emptying his vitality opens a deathblow and never kills him. The first puts him on all fours; he rises howling into phase 2 with full vitality and empty posture.
+
+## Meghanada, the Thunder of Lanka (boss, `src/enemies/meghanada.ts`, `src/level/rampart.ts`, `src/render/rampart.ts`)
+Ravana's son, the rakshasa prince who beat Indra and was called Indrajit, "conqueror of Indra", for it. His birth name, Meghanada, means "the roar of the clouds": his first cry was thunder. In the Ramayana he fights from the storm clouds, unseen, and his weapons include Indra's spear-like Shakti and the Vajra, the thunderbolt. His fight is on **the Storm Rampart**: the wall of golden Lanka at night in a thunderstorm, the city's towers behind, slanting rain, lightning that lights everything for a moment.
+
+**What we took from research:**
+- **The look is a warrior's** (the first version had gold balls at every joint; a second, from the Kathakali stage, read as a dancer and was dropped):
+  - **Armour of the Indian courts:** a spiked steel *khud* helmet with a nasal bar, a mail curtain over the neck and a red plume; the *char-aina* ("four mirrors") plates over a red quilted war coat split above the knee; *dastana* forearm guards pointed past the elbow; layered shoulder plates, kite-shaped knee plates, greaves.
+  - **The rakshasa:** dusky violet skin, a heavy brow, burning amber eyes (white in phase 2), a black beard, fangs and tusks.
+  - **Rules kept in the drawing:** limbs are single tubes with nothing round at the joints; steel is dark with brass edges so the red coat, the plume and the eye read first.
+- **Thunder and cloud:** he calls lightning onto his spear and hurls it along the floor, and in his second life he goes into a thundercloud and comes out somewhere else, as Indrajit fought unseen from the clouds.
+- **The spear:** a long dark shaft banded in gold, a red tassel, and a broad leaf blade with lightning in it.
+- Sources: Wikipedia (Indrajit, Rakshasa, Lavanasura), Mythlok (Indrajit), Wisdom Library (Indrajit), Behind the Name (Meghanada), LACMA collection.
+
+**The stamp counter** (the Mikiri, done with the feet): Sen's Mikiri was already a stamp. Against a foe with `stampCut > 0`, it also cuts down at him from on top of the pinned spear (`T.mikiriCut`, frame 17 of the 36-frame counter). The popup reads `pinName`, here "Spear Pinned". Sen's foot comes down `pinReach` in front of him (42 for the spear, 26 by default), on the shaft just behind the blade. From the stamp until the pin lets go, Meghanada is dragged down to one knee with both hands on the shaft, and the spear is turned down until its blade lies on the stone. It's never called Mikiri in the game.
+
+**His moves** (all keyed by the Dvarapala's rule: he may hold the drawn pose as long as he likes; from the moment his front foot lifts, the blow lands 20 frames later):
+
+| Blow | Tell | Answer | Hits on | Damage |
+|---|---|---|---|---|
+| Jab | spear cocked high over his shoulder, pointing down at you | deflect | 32 | 14 |
+| Swing | laid back across his shoulders | deflect | 40 | 17 |
+| Overhead | raised high in both hands, up on his toes; may hang at the top | deflect (deflected: he staggers) | 48 | 24 |
+| Twirl | spinning the spear in one hand in front of him | deflect, each turn | 30, then 22 | 12 |
+| Swipe 危 | he drags the spear back along the floor and sinks wide and low, back half turned, the blade lying on the stone behind his heels throwing sparks; then one wide sweep round along the floor | jump (close: jump counter) | 48 | 24 |
+| Long thrust 危 | drawn back level at the hip, the point at you, free hand out, body coiled | dash in: stamp counter | 50 | 28 |
+| Grab 危 | he drives the spear into the stone and lets go; empty-handed, his claw raised high behind his head, his other hand reaching | **dash away** | 46 | 8, then held up by the throat: three surges of 5 and a throw for 10 (33 in all) |
+| Bolt | spear straight up, struck by lightning | jump the bolt on the floor | thrown at 52 | 18 |
+| Darts (phase 2) | spear cocked over his shoulder like a javelin, lightning in the blade; jabbed out three times | deflect each ball: it turns to fire and flies back into him | thrown at 28, 44, 60, at Sen's chest | 14 each |
+| Storm (phase 2) | spear held to the sky; a glow on the stone under you tightens and crackles | move or dash away from the glow | each 40 frames after it appears; four, 18 apart | 20 |
+
+**Strings:**
+- jab-jab-swing, jab-jab-thrust, swing-overhead, overhead, twirl ×3, thrust (mostly from range: the lunge crosses the floor), swipe, jab-swipe, grab.
+- **Phase 2 adds:** jab-jab-swing-thrust, twirl ×3 then swipe, overhead-thrust, swipe-thrust, jab-grab, and the darts, the storm and the cloud.
+
+**Telling the three 危 apart** (the user's ask: the stamp and the jump counter must read differently): each answer has its own silhouette.
+- **Thrust (stamp):** the spear is level at his hip and points at you. Long, straight, aimed.
+- **Swipe (jump):** the spear points *away* behind him with its blade on the floor; he is wide, low and half turned. Everything at ankle height, sparks on the stone.
+- **Grab (dash away):** the spear stands in the stone and his hands are empty, one claw high behind his head.
+
+**After a grab** (caught or not) he walks back to his spear with his back to you: a free opening of about a second.
+
+**Rules:**
+- **His lightning has its own look** (`src/render/lightning.ts`), not a recoloured fireball: everything angular and redrawn on twos. A ball has a hard white heart, a jagged shell in four blues that never holds its shape, threads of light running out to the shell, sparks leaping off (down to the floor from the ground bolt), and forked bolts trailing behind. It bursts in forked bolts thrown out in every direction with a white flash. A deflected dart turns to Agnigola's fire. (The darts first flew 40 px up, over Sen's 30 px hurtbox, and never touched him; they now fly at 15.)
+- No melee while his lightning is out (a bolt, a dart or a storm glow): he keeps about 180 px away until it's gone.
+- The bolt is only thrown from range (over 170 px), so it can always be jumped.
+- A flask drunk in front of him is answered: the thrust from across the floor, the jab up close.
+- He turns a deflect into a jab, and sometimes follows a blocked blow with a swing.
+
+## Boss balance ledger
+Every boss and every level gets an entry here when it's built. The fight is won on **posture**, as in Sekiro:
+- **Vitality is not the way to kill him.** Chipping it slows his posture recovery (`postureRegen × (0.3 + 0.7 × vitality)`), and only when it's empty does it open a deathblow.
+- **Bosses need two deathblows.**
+- **The main dial is his posture recovery.** Set it too high and the fight is hopeless; too low and he's a punching bag.
+- **Spells, tools and flasks count too.** A fireball does 40, a fire pot 50, and the flask heals half Sen's health, three of them per rest.
+- **Later bosses expect more flasks.** Their numbers go up as the player's flask count does.
+
+**The measure:** a scripted bot plays the real game code against the boss at three skill levels:
+- **master:** 95% perfect deflects, always jumps and dodges;
+- **good:** 70% perfect, 20% blocks, 85% of jumps, 75% of dodges;
+- **first try:** 40% perfect, 35% blocks, 65% of jumps, 50% of dodges.
+
+It attacks when he's open and backs off to drink at half health. A human master is about 1.5× slower than the bot.
+
+**Dials (`Enemy`):**
+- `postureMax`, `postureRegen`, `vitalityMult` (the share of vitality damage taken);
+- `postureDelay` (frames before posture starts coming back);
+- `guardPostureMult` (posture taken from a blow into his guard);
+- `answerPostureMult` (mikiri and jump-kick share);
+- the stagger on a deflected finisher.
+
+| Boss | Flasks expected | Vitality | Posture | Recovery /s | Delay | Guard ×| Hits Sen for | Bot: master | Bot: good | Bot: first try |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **Vrika** (first boss) | 3 | 420 per phase, takes 45% | 330 | 26 (phase 2: 28.6) | 30 f | 0.55 | 11–30, most 14 | wins 10/10, ~50 s, 0 flasks | wins 10/10, ~65–80 s, ~0.6–1.5 flasks, ~60–105 damage taken | wins 4–7 of 10, ~85–95 s, ~2.8 flasks, ~220 damage taken; every loss in phase 2 |
+| **Meghanada** (spear boss) | 3 | 420 per phase, takes 45% | 380 | 15 (phase 2: 16.5) | 60 f | 0.55 | 12–28, most 14; a grab 33 | wins 10/10, ~47 s, 0 flasks | wins 9–10 of 10, ~60–77 s, ~0.3–0.9 flasks, ~40–80 damage taken | wins 4–6 of 10, ~80–100 s, ~2.5 flasks, ~190–210 damage taken; nearly every loss in phase 2 |
+| Kagerō (mini-boss) | 3 | 240, takes 40%, keeps resistance in stagger | 230 | 21 | 50 f | 1 | 16–26 | ~30 s flawless | ~60 s, about three health bars | not measured |
+| Dvarapala (level guard, one deathblow) | 1–2 | 180, takes half | 115 | 15 | 50 f | 1 | 14–24 | not measured | not measured | not measured |
+
+**Readings for Vrika:**
+- He's meant as the first real boss. A good player should win in one to three tries using one or two flasks. A first try should usually reach phase 2 and die there.
+- **History of the numbers:**
+  1. **First build:** at 210 posture, 22 recovery and a 50-frame delay, the master bot broke him in 12 s a phase, because his recovery never got a chance to start. Settled on 320 / 26.
+  2. **The rework:** windups grew from 17–19 frames to 30–46, and he waits while his projectiles are out. That made the fight a third longer, so posture came down to 280 and the rend's damage from 14 to 12.
+  3. **The jump counter:** two low attacks, far more often, and each one jumped close gives about a fifth of his posture (`answerPostureMult` 0.7) and a long stagger. The fight got shorter again, so posture went up to 330 and the rend's damage back to 14.
+- **The master bot is limited by his pace, not his posture.** It takes about a minute whatever the posture; the waits are the fight's breathing room.
+- Most damage taken still comes from the rending string, the deflect lesson. The shards and moonfall are the high-guard lesson; the rake and the leap are the jump lesson.
+- **Next to watch:** if human players find the frenzy's rake too hard to read after four deflects, lengthen its windup rather than drop it.
+
+**Readings for Meghanada:**
+- **Recovery is slow on purpose** (15/s after a full second), after the user found Vrika's posture bar coming back too fast. Pressure pays here; backing off for long loses some of it.
+- **The stamp counter is worth most:** about 75 posture and 23 vitality, a fifth of his posture bar. The thrust is his favourite from range, so keeping your distance gives you more of them.
+- **Posture, not vitality, ends this fight.** Raising his vitality from 380 to 420 changed nothing; posture from 300 to 380 lengthened it.
+- **With the grab, the darts and the storm** (and no dodging through blows), the first-try bot fell from 8 of 10 wins to 3 of 10 with the grab at 44; the grab came down to 33 and it settled at 4–6 of 10, level with Vrika. Phase 2 is now where first tries die.
+- **History:** 300 posture and weaker deflectable blows gave the good bot a 47 s win; raised to 380 and 14–24 damage. The first-try bot still wins 8 of 10, so he's a little easier than Vrika. If human players find him easy, raise the jab and swing damage before the posture.
+
+**The rule for later bosses:** posture and recovery go up with the player's flask count and spell power. Flasks expected rise from 3 toward 5–6 by the late game, the way Sekiro's late bosses assume more gourd charges. Each new boss gets a row here, measured with the same bot before it ships.
 
 ## Parked: Mist Temple Ascent (`src/level/level01.ts`)
 The first level, from before the change of setting. Not reachable in the game.

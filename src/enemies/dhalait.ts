@@ -1,4 +1,5 @@
 import { Vec, clamp, easeInOut, easeOutCubic, lerp, rand, vadd, vmul, vsub } from '../core/math';
+import { FALLEN } from '../combat/kills';
 import { Looks, beads, beardShape, cloth, faceDetails, rollLooks, shade } from '../character/looks';
 import { sfx } from '../core/audio';
 import type { Hitbox } from '../combat/hitbox';
@@ -127,6 +128,7 @@ export class Dhalait extends Enemy {
   constructor(x: number, y: number, seed?: number) {
     super(x, y, 16, 46, 34);
     this.name = 'Dhalait';
+    this.killName = 'dhalait';
     this.looks = rollLooks(seed);
     this.dress = dress(this.looks);
     this.swordHits = 2;
@@ -167,6 +169,15 @@ export class Dhalait extends Enemy {
     if (this.state === 'stance') return true;
     if (this.state !== 'blow') return false;
     return this.blow === 'shove' ? this.t < BLOWS.shove.hit + 12 : this.t < BLOWS.cut.hit - STAMP; // it swings wide with the cut
+  }
+
+  /** A deathblow from the front begins by cutting what is left of his shield out of his hand. */
+  killBeat(w: World, kind: string): boolean {
+    if (kind !== 'shield' || !this.shield) return false;
+    const at = this.shieldAt();
+    w.actors.push(new Splinters(w, at.x, at.y, -this.facing, this.facing, this.feetY, this.shield.worn, true));
+    this.shield = null;
+    return true;
   }
 
   /** The fire goes to the shield first, if he still has one. */
@@ -313,14 +324,14 @@ export class Dhalait extends Enemy {
   // ───────────────────────────────────────────── moving
   private animate() {
     this.clock++;
-    const s = this.dead ? 'dead' : this.mien, held = !this.dead && this.seized > 0;
+    const s = this.dead ? 'dead' : this.mien, sl = !this.dead && this.slain?.kill.foe ? this.slain : null, held = !this.dead && (this.seized > 0 || !!this.slain);
     const afoot = !held && (s === 'stance' || s === 'idle'), bare = !this.shield;
-    const key = held ? 'held' : s === 'blow' ? `blow:${this.blow}` : afoot ? 'afoot' : s;
+    const key = sl ? 'slain' : held ? 'held' : s === 'blow' ? `blow:${this.blow}` : afoot ? 'afoot' : s;
     if (key !== this.key) {
       this.key = key;
       this.from = this.pose;
       this.blend = 0;
-      this.blendLen = s === 'flinch' || s === 'stagger' || s === 'ablaze' ? 4 : s === 'down' ? 9 : s === 'dead' ? 16 : s === 'broken' ? 10 : afoot ? 12 : 6;
+      this.blendLen = sl ? 7 : this.fell && s === 'dead' ? 20 : s === 'flinch' || s === 'stagger' || s === 'ablaze' ? 4 : s === 'down' ? 9 : s === 'dead' ? 16 : s === 'broken' ? 10 : afoot ? 12 : 6;
     }
     let target: Pose;
     if (afoot) {
@@ -337,10 +348,10 @@ export class Dhalait extends Enemy {
       if (this.dazed > 0) choke(target, this.clock, bare ? 1 : 0.25);
     } else {
       this.gait.release();
-      target = held ? drawing([SEIZED], 0, this.lead)
+      target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : held ? drawing([SEIZED], 0, this.lead)
         : s === 'blow' ? drawing(BLOWS[this.blow].keys, this.t, this.lead)
         : s === 'ablaze' ? drawing(PANIC, this.t, this.lead)
-        : s === 'down' ? this.onTheGround() : s === 'dead' ? FLAT
+        : s === 'down' ? this.onTheGround() : s === 'dead' ? (this.fell ? FALLEN[this.fell] : FLAT)
         : s === 'broken' ? drawing([BROKEN], 0, this.lead) : drawing([s === 'stagger' && bare && this.staggerFrames > 50 ? SPLIT : REEL], 0, this.lead);
       if (s === 'blow' && bare) { target.armB = lerp(target.armB, 0.3, 0.4); target.elbB = Math.max(target.elbB, 0.6); }
       if (s === 'ablaze' && this.t < TOSS - 6) { target.armB += 0.12 * Math.sin(this.t * 0.9); target.chest += 0.03 * Math.sin(this.t * 1.3); } // trying to shake it out

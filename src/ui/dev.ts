@@ -1,13 +1,15 @@
 import { T } from '../tuning';
 import { sfx } from '../core/audio';
 import type { World } from '../world';
+import { Volley } from '../enemies/volley';
+import { perilHints } from './perilCue';
 import type { SpawnType } from '../level/level01';
 
 /** Every foe in the game, by the name it is asked for. */
 export const FOES: { head: string; list: [string, SpawnType][] }[] = [
   { head: 'New', list: [['Padati', 'padati'], ['Dhalait (shield)', 'dhalait'], ['Gadadhar', 'gada'], ['Dvarapala', 'dvarapala']] },
   { head: 'Older', list: [['Husk', 'husk'], ['Spearman', 'spear'], ['Shadow', 'shadow'], ['Ronin', 'ronin'], ['Oni Monk', 'oni'], ['Shield Brute', 'brute'], ['Lantern Archer', 'archer']] },
-  { head: 'Bosses', list: [['Kagerō', 'kagero'], ['Jade Sentinel', 'sentinel']] },
+  { head: 'Bosses', list: [['Meghanada (spear)', 'meghanada'], ['Vrika (werewolf)', 'vrika'], ['Kagerō', 'kagero'], ['Jade Sentinel', 'sentinel']] },
   { head: 'Practice', list: [['Training Post', 'dummy'], ['Bounce Lantern', 'lantern']] },
 ];
 const CHAKRA: [string, 'maxChakra' | 'chakraPerHit' | 'chakraPerPerfect'][] = [['Bar size', 'maxChakra'], ['Gained per hit', 'chakraPerHit'], ['Gained per deflect', 'chakraPerPerfect']];
@@ -23,8 +25,8 @@ export class DevPanel {
   constructor(private w: World) {
     if (!this.root) return;
     const root = this.root, d = w.dev;
-    try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); d.chakra = !!s.chakra; d.health = !!s.health; d.stock = !!s.stock; } catch { /* nothing saved */ }
-    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ chakra: d.chakra, health: d.health, stock: d.stock })); } catch { /* private window */ } };
+    try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); d.chakra = !!s.chakra; d.health = !!s.health; d.stock = !!s.stock; perilHints.on = !!s.hints; } catch { /* nothing saved */ }
+    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ chakra: d.chakra, health: d.health, stock: d.stock, hints: perilHints.on })); } catch { /* private window */ } };
 
     const add = (tag: string, text: string, to: HTMLElement = root) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
     const row = () => { const e = add('div', ''); e.className = 'row'; return e; };
@@ -66,6 +68,10 @@ export class DevPanel {
     button(s, 'Unlimited', () => { d.stock = !d.stock; keep(); }, () => d.stock);
     button(s, 'Refill', () => { w.player.used = {}; });
 
+    add('h5', 'Danger attacks');
+    const dh = row();
+    button(dh, 'Danger hints', () => { perilHints.on = !perilHints.on; keep(); }, () => perilHints.on);
+    add('p', 'Off (as in Sekiro): only the red 危; read jump, Mikiri or dodge from the windup. On: coloured badges, the ground they cover and the answer over Sen.');
     add('h5', 'Spawn an enemy');
     for (const g of FOES) {
       add('p', g.head);
@@ -77,6 +83,10 @@ export class DevPanel {
     button(a, 'Clear all', () => w.clearFoes());
     button(a, 'Normal waves', () => w.setWaves(!w.dev.waves), () => w.dev.waves);
     add('p', 'Spawning or clearing stops the waves.');
+    add('h5', 'High guard');
+    const v = row();
+    button(v, 'Shots from above', () => w.actors.push(new Volley()));
+    add('p', 'Eight shots, from the upper left or right. Hold Up (and Left or Right) with Deflect.');
 
     // a click here must not take the keyboard away from the fight (Space would press the button again)
     root.addEventListener('mousedown', (e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); });

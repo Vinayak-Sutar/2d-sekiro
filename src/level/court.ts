@@ -7,6 +7,7 @@ export function buildCourt(): LevelDef {
   const rows = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => (y >= FLOOR || x < WALL || x >= W - WALL ? '#' : '.')).join(''));
   const floorY = FLOOR * TILE, left = WALL * TILE, right = (W - WALL) * TILE, cx = (left + right) / 2;
   return {
+    id: 'court',
     map: TileMap.fromRows(rows),
     spawn: { x: cx - 190, y: floorY },
     entities: [],

@@ -1,4 +1,5 @@
 import { Vec, clamp, easeInOut, easeOutCubic, lerp, rand, vadd, vmul, vsub } from '../core/math';
+import { FALLEN } from '../combat/kills';
 import { sfx } from '../core/audio';
 import type { Hitbox } from '../combat/hitbox';
 import { CustomFx, SlashArc } from '../render/fx';
@@ -128,6 +129,8 @@ export class Gadadhar extends Enemy {
   constructor(x: number, y: number) {
     super(x, y, 30, 58, 120);
     this.name = 'Gadadhar';
+    this.killName = 'gadadhar';
+    this.killScale = SCALE;
     this.swordHits = 7;
     this.poiseMax = 99999;      // a sword does not stop him
     this.kbResist = 0.88;
@@ -281,14 +284,14 @@ export class Gadadhar extends Enemy {
   private animate(w: World) {
     this.clock++;
     this.jolt *= 0.86;
-    const s = this.dead ? 'dead' : this.mien, held = !this.dead && this.seized > 0;
+    const s = this.dead ? 'dead' : this.mien, sl = !this.dead && this.slain?.kill.foe ? this.slain : null, held = !this.dead && (this.seized > 0 || !!this.slain);
     const afoot = !held && (s === 'stance' || s === 'idle');
-    const key = held ? 'held' : s === 'blow' ? `blow:${this.idx}:${this.string[this.idx]}` : afoot ? 'afoot' : s;
+    const key = sl ? 'slain' : held ? 'held' : s === 'blow' ? `blow:${this.idx}:${this.string[this.idx]}` : afoot ? 'afoot' : s;
     if (key !== this.key) {
       this.key = key;
       this.from = this.pose;
       this.blend = 0;
-      this.blendLen = s === 'stagger' ? 6 : s === 'broken' ? 20 : s === 'dead' ? 22 : afoot ? 16 : 12;
+      this.blendLen = sl ? 7 : this.fell && s === 'dead' ? 22 : s === 'stagger' ? 6 : s === 'broken' ? 20 : s === 'dead' ? 22 : afoot ? 16 : 12;
     }
     let target: Pose;
     if (afoot) {
@@ -306,8 +309,8 @@ export class Gadadhar extends Enemy {
       }
     } else {
       this.gait.release();
-      target = held ? drawing([SEIZED], 0, this.lead) : s === 'blow' ? drawing(this.current.keys, this.timeline(), this.lead)
-        : s === 'dead' ? drawing([FELLED], 0, this.lead) : s === 'stagger' ? drawing([REEL], 0, this.lead) : drawing([BROKEN], 0, this.lead);
+      target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : held ? drawing([SEIZED], 0, this.lead) : s === 'blow' ? drawing(this.current.keys, this.timeline(), this.lead)
+        : s === 'dead' ? (this.fell ? FALLEN[this.fell] : drawing([FELLED], 0, this.lead)) : s === 'stagger' ? drawing([REEL], 0, this.lead) : drawing([BROKEN], 0, this.lead);
     }
     this.blend++;
     const k = clamp(this.blend / this.blendLen, 0, 1);

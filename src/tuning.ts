@@ -44,7 +44,7 @@ export const T = {
   // ── Dash ────────────────────────────────────────────────
   dashSpeed: 470,
   dashFrames: 12,
-  dashIFrames: 10,
+  dashIFrames: 10,           // a dodge slips blows only when it goes *away* from them; dashed into, a blow lands (see `dodgeT`)
   dashCooldownFrames: 24,
 
   // ── Grappling hook ──────────────────────────────────────
@@ -104,6 +104,7 @@ export const T = {
   mikiriPosture: 0.3,         // fraction of an enemy's max posture a Mikiri Counter deals
   mikiriStomp: 7,             // the foot lands on the blade
   mikiriFrames: 36,
+  mikiriCut: 17,              // a long weapon pinned: the cut comes down off it on this frame
   kickFrom: 6,                // the same for sweeps: jump, then jump (or attack) again = Jump Kick
   kickUntil: 84,
   kickReach: 96,              // how far Sen can spring onto the sweeper's head (px)

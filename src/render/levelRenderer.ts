@@ -16,18 +16,38 @@ interface Chunk {
   spikeTips: Path2D;
   beams: Path2D;
   beamGrain: Path2D;
+  /** jungle: leaves on the branches, lit and in shade */
+  leaves: Path2D;
+  leavesLit: Path2D;
 }
 
 export interface LampDecor { x: number; y: number; chain: number }
+/** a creeper hanging from stone or a branch */
+interface VineDecor { x: number; y: number; l: number; phase: number; leaves: number }
+export type Skin = 'temple' | 'jungle';
+
+const SKINS = {
+  temple: { fill: '#1a1613', face: 'rgba(78,68,58,0.8)', rim: '#8a7a63', rimW: 1.6, side: 'rgba(90,80,66,0.7)', grass: '#2f4335', beam: '#3b2c22', grain: '#7b6249' },
+  jungle: { fill: '#17201a', face: 'rgba(66,92,60,0.85)', rim: '#86a84f', rimW: 2, side: 'rgba(84,116,70,0.7)', grass: '#355f2f', beam: '#2a2016', grain: '#6b5434' },
+};
+
+/** a leaf as a path: from (x, y), `len` long, `w` wide, pointing at angle a */
+function leafPath(p: Path2D, x: number, y: number, len: number, w: number, a: number) {
+  const ux = Math.cos(a), uy = Math.sin(a), mx = x + ux * len * 0.42, my = y + uy * len * 0.42;
+  p.moveTo(x, y);
+  p.quadraticCurveTo(mx - uy * w, my + ux * w, x + ux * len, y + uy * len);
+  p.quadraticCurveTo(mx + uy * w, my - ux * w, x, y);
+}
 
 /** Builds vector paths for the tile map once, then draws visible chunks each frame. */
 export class LevelRenderer {
   chunks: Chunk[] = [];
   lamps: LampDecor[] = [];
+  private vines: VineDecor[] = [];
   private gates: Vec[] = [];
   private time = 0;
 
-  constructor(private map: TileMap) {
+  constructor(private map: TileMap, private skin: Skin = 'temple') {
     for (let cy = 0; cy < Math.ceil(map.h / CHUNK); cy++) {
       for (let cx = 0; cx < Math.ceil(map.w / CHUNK); cx++) this.chunks.push(this.build(cx, cy));
     }
@@ -43,7 +63,7 @@ export class LevelRenderer {
     const c: Chunk = {
       x: cx * CHUNK * TILE, y: cy * CHUNK * TILE,
       fill: new Path2D(), face: new Path2D(), rim: new Path2D(), sideRim: new Path2D(), grass: new Path2D(),
-      lilies: [], spikes: new Path2D(), spikeTips: new Path2D(), beams: new Path2D(), beamGrain: new Path2D(),
+      lilies: [], spikes: new Path2D(), spikeTips: new Path2D(), beams: new Path2D(), beamGrain: new Path2D(), leaves: new Path2D(), leavesLit: new Path2D(),
     };
     for (let ty = cy * CHUNK; ty < Math.min(m.h, (cy + 1) * CHUNK); ty++) {
       for (let tx = cx * CHUNK; tx < Math.min(m.w, (cx + 1) * CHUNK); tx++) {
@@ -91,6 +111,7 @@ export class LevelRenderer {
         c.grass.quadraticCurveTo(gx + lean * 0.3 + 0.6, y - gh * 0.4, gx + 1.6, y + 1);
         c.grass.closePath();
       }
+      if (this.skin === 'jungle' && hash2(tx * 5, ty * 3) < 0.45) this.fernTuft(c, tx, ty, x, y);
       if (hash2(tx * 3, ty * 7) < 0.12) c.lilies.push({ x: x + hash2(tx, 77) * TILE, y: y - 6 - hash2(tx, 78) * 4 });
       // decorative hanging lamps are placed under ceilings instead (see below)
     }
@@ -113,7 +134,9 @@ export class LevelRenderer {
       // hanging lamp decoration
       let space = 0;
       for (let k = 1; k <= 5; k++) { if (this.map.get(tx, ty + k) === 0) space++; else break; }
-      if (space >= 4 && hash2(tx * 13, ty * 17) < 0.07) {
+      if (this.skin === 'jungle') {
+        if (space >= 2 && hash2(tx * 13, ty * 17) < 0.4) this.vines.push({ x: x + hash2(tx, 91) * TILE, y: y + TILE, l: 20 + hash2(tx, ty * 3) * Math.min(space * 22, 110), phase: hash2(tx, ty) * 6, leaves: 4 + Math.floor(hash2(ty, tx) * 7) });
+      } else if (space >= 4 && hash2(tx * 13, ty * 17) < 0.07) {
         this.lamps.push({ x: x + TILE / 2, y: y + TILE, chain: 16 + Math.floor(hash2(tx, ty) * 3) * 10 });
       }
     }
@@ -150,7 +173,8 @@ export class LevelRenderer {
     }
   }
 
-  private buildBeam(c: Chunk, tx: number, _ty: number, x: number, y: number) {
+  private buildBeam(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    if (this.skin === 'jungle') { this.buildBranch(c, tx, ty, x, y); return; }
     c.beams.rect(x - 1, y + 1, TILE + 2, 6);
     c.beamGrain.moveTo(x + 2, y + 4);
     c.beamGrain.lineTo(x + TILE - 3, y + 4 + (hash2(tx, 3) - 0.5));
@@ -158,6 +182,77 @@ export class LevelRenderer {
     const r = this.map.get(tx + 1, Math.floor(y / TILE)) !== T_ONEWAY;
     if (l) { c.beams.moveTo(x + 2, y + 7); c.beams.lineTo(x + 8, y + 7); c.beams.lineTo(x + 3, y + 16); c.beams.closePath(); }
     if (r) { c.beams.moveTo(x + TILE - 2, y + 7); c.beams.lineTo(x + TILE - 8, y + 7); c.beams.lineTo(x + TILE - 3, y + 16); c.beams.closePath(); }
+  }
+
+  /** Jungle stone: a few fern leaves standing up off the edge, and moss creeping over it. */
+  private fernTuft(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    const gx = x + hash3(tx, ty, 31) * TILE, n = 3 + Math.floor(hash3(tx, ty, 32) * 3), len = 6 + hash3(tx, ty, 33) * 7;
+    for (let k = 0; k < n; k++) {
+      const a = -Math.PI / 2 + (k / (n - 1) - 0.5) * 2.2 + (hash3(tx, ty, 40 + k) - 0.5) * 0.3;
+      leafPath(k % 2 ? c.leavesLit : c.leaves, gx, y + 1, len * (0.7 + hash3(tx, ty, 50 + k) * 0.5), 1.8, a);
+    }
+  }
+
+  /**
+   * Jungle: a one-way tile is a length of branch, bark on it, leaves at its ends and creepers under it. Its top is
+   * the tile's top, where the feet go; nothing grows over that line tall enough to hide them.
+   */
+  private buildBranch(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    const m = this.map, l = m.get(tx - 1, ty) !== T_ONEWAY, r = m.get(tx + 1, ty) !== T_ONEWAY;
+    const k0 = hash2(tx, ty * 5), k1 = hash2(tx + 1, ty * 5); // the thickness at each edge (shared with the neighbour)
+    const th0 = l ? 5.5 : 8 + k0 * 3, th1 = r ? 5.5 : 8 + k1 * 3;
+    const b = c.beams;
+    b.moveTo(x - 0.5, y - 0.6);
+    b.quadraticCurveTo(x + TILE / 2, y - 1.4 + hash2(tx, 7) * 0.8, x + TILE + 0.5, y - 0.6);
+    b.lineTo(x + TILE + 0.5, y + th1);
+    b.quadraticCurveTo(x + TILE / 2, y + (th0 + th1) / 2 + 1.5, x - 0.5, y + th0);
+    b.closePath();
+    // bark: long lines along it, a knot now and then
+    c.beamGrain.moveTo(x + 1, y + 2.5 + k0 * 2);
+    c.beamGrain.quadraticCurveTo(x + TILE / 2, y + 3 + hash2(tx, 9) * 2, x + TILE - 1, y + 2.5 + k1 * 2);
+    if (hash2(tx * 7, ty) < 0.3) { const kx = x + 6 + hash2(tx, 12) * (TILE - 12); c.beamGrain.moveTo(kx + 2, y + 4.5); c.beamGrain.arc(kx, y + 4.5, 2, 0, Math.PI * 2); }
+    // the ends: a rounded stub, a twig, a spray of leaves
+    for (const [end, s] of [[l, -1], [r, 1]] as [boolean, number][]) {
+      if (!end) continue;
+      const ex = s < 0 ? x + 1 : x + TILE - 1;
+      b.moveTo(ex, y); b.ellipse(ex, y + 2.8, 3, 3.3, 0, 0, Math.PI * 2);
+      const twA = -0.55 * s - (s < 0 ? Math.PI : 0), tl = 9 + hash2(tx, ty + 3) * 6;
+      const twx = ex + Math.cos(twA) * tl, twy = y + 1 + Math.sin(twA) * tl;
+      c.beamGrain.moveTo(ex, y + 1); c.beamGrain.lineTo(twx, twy);
+      for (let i = 0; i < 9; i++) {
+        const a = (s < 0 ? Math.PI : 0) + (hash3(tx, ty, i) - 0.5) * 2.6 - 0.25 * s, len = 6 + hash3(tx, ty, i + 9) * 6;
+        const ox = ex + s * hash3(tx, ty, i + 18) * 7, oy = y + 2 + (hash3(tx, ty, i + 27) - 0.4) * 6;
+        leafPath(i % 3 ? c.leaves : c.leavesLit, ox, oy, len, 2.2, a);
+      }
+    }
+    // leaves lying along the top, flat enough not to hide a foot
+    if (hash2(tx * 11, ty * 3) < 0.6) {
+      const lx = x + hash2(tx, 14) * TILE;
+      leafPath(c.leavesLit, lx, y + 0.5, 6, 1.6, hash2(tx, 15) < 0.5 ? -0.25 : Math.PI + 0.25);
+    }
+    // under it: a creeper, now and then
+    if (hash2(tx * 17, ty * 13) < 0.38) this.vines.push({ x: x + hash2(tx, 16) * TILE, y: y + 6, l: 16 + hash2(tx, 18) * 50, phase: hash2(tx, ty) * 6, leaves: 3 + Math.floor(hash2(tx, 19) * 5) });
+  }
+
+  private drawVines(ctx: CanvasRenderingContext2D, viewX: number, viewY: number, viewW: number, viewH: number) {
+    ctx.lineCap = 'round';
+    for (const v of this.vines) {
+      if (v.x < viewX - 40 || v.x > viewX + viewW + 40 || v.y > viewY + viewH + 10 || v.y + v.l < viewY - 10) continue;
+      const sw = Math.sin(this.time * 0.8 + v.phase) * 0.06 + Math.sin(this.time * 1.9 + v.phase * 2) * 0.02;
+      const at = (k: number): [number, number] => [v.x + Math.sin(sw * k * 1.6) * v.l * k, v.y + v.l * k];
+      ctx.strokeStyle = '#1b3324'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(...at(0)); ctx.quadraticCurveTo(...at(0.55), ...at(1)); ctx.stroke();
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.fillStyle = pass ? '#6f9a45' : '#2f5c38';
+        ctx.beginPath();
+        for (let i = pass; i < v.leaves; i += 1 + pass) {
+          const [x, y] = at(0.15 + (0.85 * (i + 1)) / v.leaves), s = i % 2 ? 1 : -1, a = Math.PI / 2 - s * 0.8 + sw * 3, len = 5.5;
+          const ux = Math.cos(a), uy = Math.sin(a), mx = x + ux * len * 0.42, my = y + uy * len * 0.42;
+          ctx.moveTo(x, y); ctx.quadraticCurveTo(mx - uy * 1.8, my + ux * 1.8, x + ux * len, y + uy * len); ctx.quadraticCurveTo(mx + uy * 1.8, my - ux * 1.8, x, y);
+        }
+        ctx.fill();
+      }
+    }
   }
 
   private buildSpike(c: Chunk, tx: number, ty: number, x: number, y: number) {
@@ -190,27 +285,33 @@ export class LevelRenderer {
       this.drawLamp(ctx, l);
     }
 
+    const k = SKINS[this.skin];
+    if (this.skin === 'jungle') this.drawVines(ctx, viewX, viewY, viewW, viewH);
     ctx.lineCap = 'round';
     for (const c of visible) {
-      ctx.fillStyle = '#1a1613';
+      ctx.fillStyle = k.fill;
       ctx.fill(c.fill);
-      ctx.strokeStyle = 'rgba(78,68,58,0.8)';
+      ctx.strokeStyle = k.face;
       ctx.lineWidth = 1.2;
       ctx.stroke(c.face);
-      ctx.strokeStyle = '#8a7a63';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = k.rim;
+      ctx.lineWidth = k.rimW;
       ctx.stroke(c.rim);
-      ctx.strokeStyle = 'rgba(90,80,66,0.7)';
+      ctx.strokeStyle = k.side;
       ctx.lineWidth = 1;
       ctx.stroke(c.sideRim);
-      ctx.fillStyle = '#2f4335';
+      ctx.fillStyle = k.grass;
       ctx.fill(c.grass);
       for (const p of c.lilies) this.drawLily(ctx, p.x, p.y);
-      ctx.fillStyle = '#3b2c22';
+      ctx.fillStyle = k.beam;
       ctx.fill(c.beams);
-      ctx.strokeStyle = '#7b6249';
+      ctx.strokeStyle = k.grain;
       ctx.lineWidth = 1;
       ctx.stroke(c.beamGrain);
+      ctx.fillStyle = '#2f5c38';
+      ctx.fill(c.leaves);
+      ctx.fillStyle = '#6f9a45';
+      ctx.fill(c.leavesLit);
       ctx.fillStyle = '#211813';
       ctx.fill(c.spikes);
       ctx.fillStyle = '#e8d6b0';

@@ -1,6 +1,6 @@
 import { headName } from './heroes';
 import { place } from '../render/places';
-import { PERIL, nearestPeril } from './perilCue';
+import { PERIL, nearestPeril, perilHints } from './perilCue';
 import { input, Action } from '../core/input';
 import { T } from '../tuning';
 import { SLOTS, inSlot } from '../skills/slots';
@@ -477,7 +477,7 @@ export class TouchControls {
   private cue(b: Btn, w: World): { color: string; text?: string; pulse: boolean; dim: boolean; ring?: number } {
     const p = w.player;
     const none = { color: '', pulse: false, dim: false };
-    const peril = nearestPeril(w)?.perilous;
+    const peril = perilHints.on ? nearestPeril(w)?.perilous : null; // without the hints the buttons don't give the answer away
     switch (b.id) {
       case 'dash':
         if (peril === 'thrust') return { color: PERIL.thrust.color, text: 'MIKIRI', pulse: true, dim: false };

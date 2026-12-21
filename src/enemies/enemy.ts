@@ -1,4 +1,5 @@
 import { drawFlames, glow } from '../render/fire';
+import type { BeatKind, Kill } from '../combat/kills';
 import type { Looks } from '../character/looks';
 import { Hold, HoldKind, drawHold, shatter } from '../render/holds';
 import { Rect, Vec, approach, clamp, rand } from '../core/math';
@@ -9,7 +10,7 @@ import { INK, VERMILION, GOLD } from '../render/particles';
 import { Ring, TextPop } from '../render/fx';
 import { T } from '../tuning';
 import { drawPromptLine } from '../ui/prompts';
-import { drawPerilBadge, drawPerilGround, perilCap, perilRgb } from '../ui/perilCue';
+import { drawDangerSign, drawPerilBadge, drawPerilGround, perilCap, perilHints, perilRgb } from '../ui/perilCue';
 import type { World } from '../world';
 
 export const DT = 1 / 60;
@@ -45,6 +46,11 @@ export abstract class Enemy implements Body {
   poise = 0;
   poiseMax = 30;
   isBoss = false;
+  /** a boss: which of his lives this is, and whether his bar is up (see World.hudBoss) */
+  phase = 1;
+  engaged = false;
+  /** deathblows still needed (bosses) */
+  get marks(): number { return 0; }
   invuln = false;
   /** Static pogo targets etc. never block the way or count as threats. */
   passive = false;
@@ -84,6 +90,12 @@ export abstract class Enemy implements Body {
   swordHits = 0;
   /** Scales the share of posture a Mikiri or jump-kick takes (bosses shrug off more). */
   answerPostureMult = 1;
+  /** sweeps: kick grit along the floor through the windup (a foe that draws its own ground tell turns this off) */
+  groundTell = true;
+  /** frames without posture damage before it starts to come back (bosses tune this: see DESIGN.md, Boss balance ledger) */
+  postureDelay = T.enemyPostureDelay;
+  /** posture a blow into his guard does, × this (a boss with a strong guard takes less) */
+  guardPostureMult = 1;
   /** Duelists keep their vitality resistance while merely staggered (only a broken stance bares them). */
   staggerKeepsVitality = false;
   // ── Awareness (stealth) ──
@@ -103,6 +115,12 @@ export abstract class Enemy implements Body {
   markLift = 0;
   /** Frames since Sen stepped past his thrust (0 = not pinned): weapon held to the ground under Sen's foot. */
   pinT = 0;
+  /** Above 0: when Sen pins his thrust underfoot he also cuts down at him, for this much (a long-weapon foe). */
+  stampCut = 0;
+  /** what the pin is called when it lands */
+  pinName = 'Blade Pinned';
+  /** How far in front of his body edge Sen's stamping foot lands: further out for a long weapon, so it lands on the shaft. */
+  pinReach = 26;
   /** held fast by a spell: rooted, frozen, or up in the air. `len` frames, then let go (or dropped) */
   held: Hold | null = null;
   /** each hold in a row lasts less than the one before; he forgets one every 10 s */
@@ -118,6 +136,16 @@ export abstract class Enemy implements Body {
   name = 'Enemy';
   /** his own looks, if his type rolls them (character/looks): he is drawn at his own height and build */
   looks: Looks | null = null;
+  /** which deathblow scenes are his (combat/kills); '' = the plain ones */
+  killName = '';
+  /** how much larger than his keys he is drawn (the big men) */
+  killScale = 1;
+  /** In a deathblow: held in it, moved as it moves him; `t` is the scene's clock, kept by the hero. */
+  slain: { kill: Kill; t: number } | null = null;
+  /** killed in a deathblow scene: he falls this way and lies a moment before he fades */
+  fell: 'back' | 'face' | null = null;
+  /** A moment in a deathblow scene that belongs to him (a shield cut out of his hand). True if he had something to show for it. */
+  killBeat(_w: World, _kind: BeatKind): boolean { return false; }
   /** Flesh and blood (false for constructs: posts, lanterns, the bronze Sentinel). */
   bleeds = true;
   chakraDrop = 10;
@@ -295,9 +323,21 @@ export abstract class Enemy implements Body {
       this.deathT++;
       this.vx *= 0.9;
       this.physics(w);
-      if (this.deathT > 45) this.removed = true;
+      if (this.fell && this.deathT === 15) { // the body meets the ground
+        const big = this.killScale > 1;
+        sfx.play('land', big ? 1.3 : 0.9);
+        w.particles.dust(this.cx + this.facing * (this.fell === 'face' ? 16 : -16) * this.killScale, this.feetY, big ? 14 : 8);
+        if (big) w.camera.addTrauma(0.25);
+        if (this.bleeds) {
+          const tx = this.cx + this.facing * (this.fell === 'face' ? 13 : -13) * this.killScale;
+          w.particles.pool(tx, this.feetY, 8.5 * this.killScale, 2.2);
+          w.particles.blood(tx, this.feetY - 4, this.facing, -1, 10, 0.45);
+        }
+      }
+      if (this.deathT > (this.fell ? 100 : 45)) this.removed = true;
       return;
     }
+    if (this.slain) { this.vx = 0; this.physics(w); return; }
     this.fresh = false;
     if (this.seized > 0) { this.seized--; this.vx = 0; this.physics(w); return; }
     if (this.holdWear > 0) this.holdWear = Math.max(0, this.holdWear - 1 / 600);
@@ -423,6 +463,9 @@ export abstract class Enemy implements Body {
 
   // ───────────────────────── posture
   private tickPosture(_w: World) {
+    // the rule every sweep keeps: in the windup it touches the ground, and grit kicks forward along the floor
+    if (this.perilous === 'sweep' && this.groundTell && this.grounded && this.perilousT > 4 && this.perilousT < this.perilHit - 2 && this.perilousT % 4 === 0)
+      _w.particles.dust(this.cx + this.facing * this.w * 0.7, this.feetY - 1, 2, this.facing * 1.4, 'rgba(150,128,100,0.6)');
     this.postureT++;
     this.hitStreakT++;
     this.perilousT++;
@@ -437,7 +480,7 @@ export abstract class Enemy implements Body {
       }
       return;
     }
-    if (this.postureT > T.enemyPostureDelay && this.posture > 0) {
+    if (this.postureT > this.postureDelay && this.posture > 0) {
       const vit = 0.3 + 0.7 * Math.max(0, this.hp / this.maxHp);
       const guarding = this.state === 'guard' ? 1.6 : 1;
       this.posture = Math.max(0, this.posture - this.postureRegen * vit * guarding * DT);
@@ -480,7 +523,8 @@ export abstract class Enemy implements Body {
     this.perilHit = hit;
     this.perilHops = 0;
     this.kickTaken = false;
-    sfx.play(kind === 'thrust' ? 'warnThrust' : kind === 'sweep' ? 'warnSweep' : 'redWarn');
+    // one sound for every kind, as the sign is one (with the hints on, each kind has its own)
+    sfx.play(!perilHints.on ? 'redWarn' : kind === 'thrust' ? 'warnThrust' : kind === 'sweep' ? 'warnSweep' : 'redWarn');
   }
 
   canGuard(): boolean {
@@ -548,7 +592,7 @@ export abstract class Enemy implements Body {
           this.onDeflectSen(w);
           return 'deflected';
         }
-        this.addPosture(w, hb.damage * T.guardedPostureMult);
+        this.addPosture(w, hb.damage * T.guardedPostureMult * this.guardPostureMult);
         if (this.state !== 'broken') this.onBlocked(w);
         return 'blocked';
       }
@@ -589,7 +633,8 @@ export abstract class Enemy implements Body {
     this.deathT = 0;
     this.hp = 0;
     const c = this.center();
-    if (this.bleeds) {
+    if (this.fell) sfx.play('kill', 0.6); // a deathblow scene: its blood is already spilt, and he falls as he is
+    else if (this.bleeds) {
       sfx.play('kill');
       const dx = Math.sign(c.x - w.player.cx) || 1;
       w.particles.blood(c.x, c.y - 4, dx, -0.8, 34, 1.15);
@@ -600,8 +645,7 @@ export abstract class Enemy implements Body {
       w.particles.ink(c.x, c.y, 0, -1, 26, INK, 320);
       w.particles.ink(c.x, c.y, 0, -1, 10, VERMILION, 260);
     }
-    w.fx.push(new Ring(c.x, c.y, 6, 60, 0.4, '#16120f', 4));
-    w.camera.addTrauma(0.25);
+    if (!this.fell) { w.fx.push(new Ring(c.x, c.y, 6, 60, 0.4, '#16120f', 4)); w.camera.addTrauma(0.25); }
     if (this.chakraDrop > 0) {
       w.particles.chakra(c.x, c.y, 8, () => w.player.center());
       w.player.gainChakra(this.chakraDrop);
@@ -614,6 +658,16 @@ export abstract class Enemy implements Body {
     const flashing = this.flash > 0 && this.flash % 2 === 0;
     const L = this.looks, sized = L ? (fn: () => void) => { ctx.save(); ctx.translate(fx, fy); ctx.scale(L.broad, L.tall); ctx.translate(-fx, -fy); fn(); ctx.restore(); } : (fn: () => void) => fn();
     const c: Col = flashing ? () => '#fbf4e2' : (col) => col;
+    if (this.dead && this.fell) { // a deathblow's dead: he falls as he is, lies a moment, then the ink takes him
+      const ink = this.deathT > 40, L2 = this.looks;
+      ctx.globalAlpha = ink ? Math.max(0, 1 - (this.deathT - 40) / 60) : 1;
+      ctx.save();
+      if (L2) { ctx.translate(fx, fy); ctx.scale(L2.broad, L2.tall); ctx.translate(-fx, -fy); }
+      this.drawBody(ctx, fx, fy, ink ? () => INK : (col) => col, w);
+      ctx.restore();
+      ctx.globalAlpha = 1;
+      return;
+    }
     if (this.dead) {
       ctx.globalAlpha = Math.max(0, 1 - this.deathT / 45);
       ctx.save();
@@ -720,7 +774,10 @@ export abstract class Enemy implements Body {
   /** Posture + vitality bars, the peril badge and the Deathblow seal, Sekiro-style. */
   drawSekiroMarks(ctx: CanvasRenderingContext2D, fx: number, top: number, w: World) {
     if (this.passive) return;
-    if (this.perilLive() && this.perilHops < 2) drawPerilBadge(ctx, fx, top - 24, this.perilous!, this.perilousT, this.perilHit, this.facing);
+    if (this.perilLive() && this.perilHops < 2) {
+      if (perilHints.on) drawPerilBadge(ctx, fx, top - 24, this.perilous!, this.perilousT, this.perilHit, this.facing);
+      else drawDangerSign(ctx, fx, top - 22, this.perilousT, this.perilHit);
+    }
     this.drawAwareness(ctx, fx, top, w);
     // Deathblow seal
     if (this.state === 'broken' && !this.dead) {

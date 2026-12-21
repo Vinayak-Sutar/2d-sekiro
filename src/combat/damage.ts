@@ -24,7 +24,8 @@ export function enemyHitsPlayer(w: World, hb: Hitbox): DefenseResult {
   }
   // a sweep takes the feet: in the air (or only just landed) it passes under Sen
   if (hb.perilous === 'sweep' && (p.state === 'kick' || p.airGrace > 0)) return 'ignored';
-  const win = p.parryWindow();
+  // a guard only meets what comes at it: the high guard takes shots falling from above, the low one the rest
+  const win = p.guardCovers(hb) ? p.parryWindow() : null;
   if (win) {
     // a thrust can still be deflected with perfect timing; sweeps and grabs never
     const deflectable = hb.parryable && hb.perilous !== 'sweep' && hb.perilous !== 'grab';
@@ -32,6 +33,8 @@ export function enemyHitsPlayer(w: World, hb: Hitbox): DefenseResult {
     if (!hb.unblockable && !hb.perilous) { blockHit(w, hb, dir); return 'block'; }
   }
   if (p.iframes > 0) return 'ignored';
+  // a dodge slips what it moves away from; dashed into, a blow lands (the dash toward a thrust is the Mikiri, above)
+  if (p.dodgeT > 0 && p.state === 'dash' && p.dashDir !== -dir) return 'ignored';
   p.hurt(w, hb.damage, dir);
   if (hb.perilous === 'grab' && owner && typeof owner.onGrab === 'function') owner.onGrab(w);
   return 'hit';

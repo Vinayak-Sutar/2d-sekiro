@@ -63,6 +63,45 @@ function drawSkills(ctx: CanvasRenderingContext2D, w: World, y: number) {
   ctx.textBaseline = 'alphabetic';
 }
 
+/** Pran, gold, and the relics of this level: under the bars. A number that has just grown burns brighter. */
+function drawPurse(ctx: CanvasRenderingContext2D, w: World, x: number, y: number) {
+  const pu = w.purse, glow = (t: number) => clamp(1 - t / 40, 0, 1);
+  ctx.save();
+  ctx.font = `bold 9px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.6; ctx.strokeStyle = '#16120f'; ctx.lineJoin = 'round';
+  const label = (text: string, at: number, col: string, k: number) => {
+    ctx.strokeText(text, at, y); ctx.fillStyle = k > 0 ? '#ffffff' : col;
+    ctx.globalAlpha = 1; ctx.fillText(text, at, y);
+    if (k > 0) { ctx.globalAlpha = 1 - k; ctx.fillStyle = col; ctx.fillText(text, at, y); ctx.globalAlpha = 1; }
+    return at + ctx.measureText(text).width;
+  };
+  // pran: a pale flame
+  const fk = glow(pu.pranT), fs = 1 + fk * 0.3;
+  ctx.fillStyle = '#16120f'; ctx.beginPath(); ctx.ellipse(x + 3, y + 0.5, 4.6 * fs, 5.6 * fs, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#9fe6ff'; ctx.beginPath(); ctx.moveTo(x + 3, y - 5.5 * fs); ctx.quadraticCurveTo(x + 7 * fs, y + 1, x + 3, y + 4.5 * fs); ctx.quadraticCurveTo(x - 1 * fs, y + 1, x + 3, y - 5.5 * fs); ctx.fill();
+  ctx.fillStyle = '#f2fdff'; ctx.beginPath(); ctx.arc(x + 3, y + 1.6, 1.5, 0, Math.PI * 2); ctx.fill();
+  let at = label(`${pu.pran}`, x + 10, '#bfeaff', fk) + 12;
+  if (pu.lost && pu.lost.level === (w.level.id ?? 'level')) at = label(`(+${pu.lost.pran} where you fell)`, at - 8, 'rgba(191,234,255,0.7)', 0) + 12;
+  // gold: a coin
+  const gk = glow(pu.goldT);
+  ctx.fillStyle = '#16120f'; ctx.beginPath(); ctx.arc(at + 3, y, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = gk > 0 ? '#ffe9a0' : '#e8b04a'; ctx.beginPath(); ctx.arc(at + 3, y, 3.7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a5a1a'; ctx.fillRect(at + 2, y - 1, 2, 2);
+  at = label(`${pu.gold}`, at + 11, '#f0cc6a', gk) + 14;
+  // relics of this level: a diamond for each, filled once found
+  const total = w.loot.total;
+  if (total) {
+    const found = w.loot.found(pu), rk = glow(pu.relicT * 0.5);
+    for (let i = 0; i < total; i++) {
+      const cx = at + i * 10 + 3, s = i === found - 1 ? 1 + rk * 0.5 : 1;
+      ctx.fillStyle = '#16120f'; ctx.beginPath(); ctx.moveTo(cx, y - 5 * s); ctx.lineTo(cx + 4.2 * s, y); ctx.lineTo(cx, y + 5 * s); ctx.lineTo(cx - 4.2 * s, y); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = i < found ? '#ffd56a' : 'rgba(240,220,170,0.28)';
+      ctx.beginPath(); ctx.moveTo(cx, y - 3.4 * s); ctx.lineTo(cx + 2.8 * s, y); ctx.lineTo(cx, y + 3.4 * s); ctx.lineTo(cx - 2.8 * s, y); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, viewH: number) {
   const p = w.player;
 
@@ -106,6 +145,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
     if (w.dev.chakra) { ctx.strokeText('∞', qx + qw + 6, qy + 3); ctx.fillStyle = '#8ff0ea'; ctx.fillText('∞', qx + qw + 6, qy + 3); }
     ctx.textBaseline = 'alphabetic';
   }
+
+  drawPurse(ctx, w, bx, 46);
 
   if (input.lastDevice !== 'touch') drawSkills(ctx, w, viewH - 30 - (w.hudBoss ? 34 : 0)); // (the touch buttons show their own)
 

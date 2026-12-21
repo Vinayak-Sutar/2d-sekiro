@@ -6,7 +6,11 @@ import { sfx } from './core/audio';
 import { runLoop } from './core/loop';
 import { World } from './world';
 import { buildCourt } from './level/court';
-import { nextPlace, place } from './render/places';
+import { buildCanopy } from './level/canopy';
+import { buildShore } from './level/shore';
+import { buildRampart } from './level/rampart';
+import type { LevelDef } from './level/level01';
+import { nextPlace, place, LevelId } from './render/places';
 import { HEROES, HeroFigure, saveHero, savedHero, cycleHead, headName } from './ui/heroes';
 import { Player } from './player/player';
 import { Paper } from './render/paper';
@@ -25,7 +29,9 @@ const MAX_VIEW_W = 760;
 const FONT = '"Palatino Linotype", "Book Antiqua", Georgia, serif';
 
 Player.look = savedHero();
-const world = new World(buildCourt());
+/** the levels: the flat jungle floor where everything is tried out, and the first level made to be played through */
+const LEVELS: Record<LevelId, () => LevelDef> = { court: buildCourt, canopy: buildCanopy, shore: buildShore, rampart: buildRampart };
+const world = new World(LEVELS[place().level]());
 const paper = new Paper(ctx);
 const debug = new Debug();
 const dev = new DevPanel(world);
@@ -69,7 +75,13 @@ function setHero() {
   if (world.player.body.look !== l) world.player.setLook(l);
 }
 function changeHead(step: 1 | -1) { cycleHead(step); sfx.play('cloth', 0.8); }
-function changePlace() { nextPlace(); world.paintPlace(); sfx.play('chime', 0.8); }
+/** The next place; if it is another level, he is taken to its start. */
+function changePlace() {
+  nextPlace();
+  if (place().level !== world.level.id) world.load(LEVELS[place().level]());
+  else world.paintPlace();
+  sfx.play('chime', 0.8);
+}
 // title screen: Enter begins; a click on the hero who is not chosen only chooses
 let enter = false, swallow = false;
 window.addEventListener('keydown', (e) => { if (e.code === 'Enter' && mode === 'title' && !padSetup.open && !book.open) enter = true; });
@@ -163,7 +175,7 @@ function render(alpha: number, realDt: number) {
   ctx.rect(0, 0, viewW, VIEW_H);
   ctx.clip();
 
-  world.stage?.drawBack(ctx, world.camera, viewW, VIEW_H, mode === 'pause' || book.open ? 0 : realDt);
+  (world.stage ?? world.back)?.drawBack(ctx, world.camera, viewW, VIEW_H, mode === 'pause' || book.open ? 0 : realDt);
   world.draw(ctx, mode === 'play' && !book.open ? alpha : 1, (c) => debug.drawWorld(c, world), (c) => drawSigns(c, world));
 
   world.stage?.drawFront?.(ctx, world.camera, viewW, VIEW_H);
