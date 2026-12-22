@@ -1,0 +1,11 @@
+Blade samples in this folder (clash_*.wav, swing_*.wav)
+
+Source:  "20 Sword Sound Effects (Attacks and Clashes)" by StarNinjas, OpenGameArt.org
+         https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
+License: CC0 1.0 Universal (public domain dedication)
+         https://creativecommons.org/publicdomain/zero/1.0/
+
+Changes: converted from Ogg Vorbis to 22.05 kHz mono WAV, leading silence trimmed,
+tails faded, peak-normalized. sword_clash.N.ogg -> clash_N.wav, sword.N.ogg -> swing_N.wav.
+
+Every other sound in the game is synthesized at runtime (src/core/audio.ts).
