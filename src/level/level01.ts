@@ -1,8 +1,11 @@
 import { Rect, Vec } from '../core/math';
 import { TileMap, TILE } from '../physics/tilemap';
 import type { StageDef } from '../render/stage';
+import type { NpcSpawn } from '../npc/npc';
+import type { BattleDef } from '../battle/battle';
+import type { Prop } from '../render/fieldArt';
 
-export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait' | 'vrika' | 'meghanada';
+export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait' | 'vrika' | 'meghanada' | 'bat' | 'matka' | 'bichhu' | 'kathputli' | 'golandaz' | 'mahagada' | 'pattadhar' | 'gajraj' | 'senapati';
 export interface EntitySpawn {
   type: SpawnType; x: number; y: number;
   /** starts facing this way (default: left, toward the way in) */
@@ -15,17 +18,27 @@ export interface AreaDef { rect: Rect; title: string; sub: string; tint: number 
 /** Something to break, open or pick up (see level/loot.ts). `id` names a relic; feet at y. */
 export interface LootDef { kind: 'pot' | 'chest' | 'relic'; x: number; y: number; id?: string }
 
+export interface Storey { top: number; floor: number; kind: 'gate' | 'armoury' | 'lamps' | 'gallery' | 'throne' }
+
 export interface LevelDef {
   /** names the level (what has been taken in it is kept under this) */
   id?: string;
   /** how the tiles and the sky are painted: the old temple stone (default) or the jungle */
-  theme?: 'temple' | 'jungle';
+  theme?: 'temple' | 'jungle' | 'castle' | 'field';
+  /** a battle: two armies, and the course of it (src/battle) */
+  battle?: BattleDef;
+  /** what stands about on a battlefield (render/fieldArt) */
+  props?: Prop[];
+  /** tiles that are there but not drawn as ground: something else is painted in their place */
+  hide?: (tx: number, ty: number) => boolean;
   /** pots, chests and relics */
   loot?: LootDef[];
   map: TileMap;
   spawn: Vec;
   entities: EntitySpawn[];
   shrines: Vec[];
+  /** people to talk to (see npc/people.ts) */
+  npcs?: NpcSpawn[];
   /** grappling-hook rings */
   anchors: Vec[];
   signs: SignDef[];
@@ -34,6 +47,14 @@ export interface LevelDef {
   arena: Rect;
   /** a fighting-game stage: one flat floor with its own painted backdrop, instead of drawn tiles */
   stage?: StageDef;
+  /** the part of a stage that is for fighting: foes stay inside it, and go home when he leaves it */
+  yard?: StageDef;
+  /** things standing right behind the people on a stage */
+  decor?: { draw(ctx: CanvasRenderingContext2D, v: Rect, t: number): void; /** and what is in front of them */ drawFront?(ctx: CanvasRenderingContext2D, v: Rect): void };
+  /** a castle's storeys, from the ceiling to the floor of each, and what its wall is hung with (render/castleArt) */
+  storeys?: Storey[];
+  /** where the throne stands (its middle, and the floor under it) */
+  throne?: Vec;
   /** an arena's fights, in turn: each starts once the one before is won, and after the last it begins again */
   waves?: EntitySpawn[][];
   /** frames after the last foe falls before everyone takes their places again */

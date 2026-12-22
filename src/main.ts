@@ -5,16 +5,21 @@ import type { Action } from './core/input';
 import { sfx } from './core/audio';
 import { runLoop } from './core/loop';
 import { World } from './world';
+import { buildJungle } from './level/jungle';
 import { buildCourt } from './level/court';
 import { buildCanopy } from './level/canopy';
+import { buildCastle } from './level/castle';
+import { buildField } from './level/field';
 import { buildShore } from './level/shore';
 import { buildRampart } from './level/rampart';
 import type { LevelDef } from './level/level01';
 import { nextPlace, place, LevelId } from './render/places';
-import { HEROES, HeroFigure, saveHero, savedHero, cycleHead, headName } from './ui/heroes';
+import { HEROES, HeroFigure, saveHero, savedHero, cycleHead, fitHead, headName } from './ui/heroes';
 import { Player } from './player/player';
 import { Paper } from './render/paper';
 import { drawHud } from './ui/hud';
+import { drawTalk } from './ui/talkBox';
+import { drawLesson } from './ui/lessonBox';
 import { drawPromptLine, drawSigns, glyph } from './ui/prompts';
 import { PadSetup } from './ui/padSetup';
 import { SpellBook } from './ui/spellBook';
@@ -30,7 +35,7 @@ const FONT = '"Palatino Linotype", "Book Antiqua", Georgia, serif';
 
 Player.look = savedHero();
 /** the levels: the flat jungle floor where everything is tried out, and the first level made to be played through */
-const LEVELS: Record<LevelId, () => LevelDef> = { court: buildCourt, canopy: buildCanopy, shore: buildShore, rampart: buildRampart };
+const LEVELS: Record<LevelId, () => LevelDef> = { jungle: buildJungle, court: buildCourt, canopy: buildCanopy, castle: buildCastle, field: buildField, shore: buildShore, rampart: buildRampart };
 const world = new World(LEVELS[place().level]());
 const paper = new Paper(ctx);
 const debug = new Debug();
@@ -69,12 +74,16 @@ canvas.focus();
 const perf = { renderMs: 0, stepMs: 0 };
 (window as unknown as { game: object }).game = { world: () => world, input, perf, sfx };
 
+/** page coordinates to the units everything is drawn in */
+function toView(x: number, y: number): [number, number] { const s = window.innerHeight / VIEW_H; return [(x - (window.innerWidth - world.camera.viewW * s) / 2) / s, y / s]; }
+
 function setHero() {
   const l = HEROES[pick].look;
   saveHero(l);
+  fitHead(l);
   if (world.player.body.look !== l) world.player.setLook(l);
 }
-function changeHead(step: 1 | -1) { cycleHead(step); sfx.play('cloth', 0.8); }
+function changeHead(step: 1 | -1) { cycleHead(step, HEROES[pick].look); sfx.play('cloth', 0.8); }
 /** The next place; if it is another level, he is taken to its start. */
 function changePlace() {
   nextPlace();
@@ -87,12 +96,13 @@ let enter = false, swallow = false;
 window.addEventListener('keydown', (e) => { if (e.code === 'Enter' && mode === 'title' && !padSetup.open && !book.open) enter = true; });
 canvas.addEventListener('mousedown', (e) => {
   if (book.open) { if (e.button === 0) book.tap(e.clientX, e.clientY); return; }
+  if (mode === 'play' && world.talk) { if (e.button === 0) world.talk.tap(...toView(e.clientX, e.clientY)); return; }
   if (mode !== 'title' || e.button !== 0 || padSetup.open) return;
   if (onHeadLabel(e.clientX, e.clientY)) { swallow = true; changeHead(1); return; }
   if (onPlaceLabel(e.clientX, e.clientY)) { swallow = true; changePlace(); return; }
   const side = e.clientX < window.innerWidth / 2 ? 0 : 1;
   swallow = side !== pick;
-  if (swallow) { pick = side; sfx.play('sheathe', 0.6); }
+  if (swallow) { pick = side; sfx.play('sheathe', 0.6); fitHead(HEROES[pick].look); }
 });
 
 function step() {
@@ -108,7 +118,7 @@ function step() {
     }
   }
   if (book.open) { book.step(); if (!book.open) swallow = false; return; }
-  if (input.pressed('book')) { book.start(); return; }
+  if (input.pressed('book') && !world.talk) { book.start(); return; }
   if (mode !== 'play' && input.pressed('sheathe')) { padSetup.start(); return; }
   if (input.pressed('debug')) debug.toggle();
   if (mode === 'title') {
@@ -116,7 +126,7 @@ function step() {
     const was = pick;
     if (input.pressed('left')) pick = 0;
     if (input.pressed('right')) pick = 1;
-    if (pick !== was) sfx.play('sheathe', 0.6);
+    if (pick !== was) { sfx.play('sheathe', 0.6); fitHead(HEROES[pick].look); }
     if (input.pressed('up')) changeHead(-1);
     if (input.pressed('down')) changeHead(1);
     if (input.pressed('hook')) changePlace();
@@ -134,6 +144,7 @@ function step() {
     }
     return;
   }
+  if (mode === 'play' && world.talk && input.pressed('pause')) { world.talk.close(); if (world.step()) input.tick(); return; } // (Esc leaves the talk, not the game)
   if (input.pressed('pause') || (mode === 'pause' && input.lastDevice === 'gamepad' && input.pressed('dash'))) {
     mode = mode === 'pause' ? 'play' : 'pause';
     input.clearBuffers();
@@ -175,10 +186,13 @@ function render(alpha: number, realDt: number) {
   ctx.rect(0, 0, viewW, VIEW_H);
   ctx.clip();
 
+  ctx.save();
+  world.camera.close(ctx, mode === 'play' && !book.open && !world.lesson?.still ? alpha : 1);
   (world.stage ?? world.back)?.drawBack(ctx, world.camera, viewW, VIEW_H, mode === 'pause' || book.open ? 0 : realDt);
-  world.draw(ctx, mode === 'play' && !book.open ? alpha : 1, (c) => debug.drawWorld(c, world), (c) => drawSigns(c, world));
+  world.draw(ctx, mode === 'play' && !book.open && !world.lesson?.still ? alpha : 1, (c) => debug.drawWorld(c, world), (c) => drawSigns(c, world));
 
   world.stage?.drawFront?.(ctx, world.camera, viewW, VIEW_H);
+  ctx.restore();
   if (world.flashA > 0) {
     ctx.globalAlpha = world.flashA;
     ctx.fillStyle = world.flashColor;
@@ -191,7 +205,7 @@ function render(alpha: number, realDt: number) {
   paper.draw(ctx, W, H);
 
   ctx.setTransform(S, 0, 0, S, offX, 0);
-  if (mode !== 'title') drawHud(ctx, world, viewW, VIEW_H);
+  if (mode !== 'title') { if (world.talk) drawTalk(ctx, world.talk, viewW, VIEW_H); else { drawHud(ctx, world, viewW, VIEW_H); if (world.lesson && mode === 'play') drawLesson(ctx, world.lesson, viewW, VIEW_H); } }
   debug.drawScreen(ctx, world, viewW);
 
   if (mode === 'title') drawTitle(viewW);

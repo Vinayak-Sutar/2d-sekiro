@@ -532,7 +532,7 @@ export class Meghanada extends Enemy {
   }
 
   private arena(w: World) {
-    const st = w.level.stage;
+    const st = w.level.yard ?? w.level.stage;
     return st ? { lo: st.left + 40, hi: st.right - 40, floor: st.floorY } : { lo: 60, hi: w.map.pxW - 60, floor: this.feetY };
   }
   private unhide() { if (this.hidden) { this.hidden = false; this.invuln = false; } }

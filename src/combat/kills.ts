@@ -372,6 +372,8 @@ export const KILLS: Record<string, Partial<Record<How, Kill>>> = {
   dvarapala: { front: dvaraFront, back: dvaraBack },
   meghanada: { front: dvaraFront, back: dvaraBack },
   '': { front: genericFront },
+  // the elephant is only on its knees: the hero stands at its head, and it is the driver he takes down
+  gajraj: { front: { ...genericFront, path: genericFront.path.map(([t, x, y]) => [t, x - 44, y] as [number, number, number?]), beats: [{ t: 11, kind: 'cut', at: [58, 60], spray: [0.4, -1] }, { t: 22, kind: 'out', at: [40, 92], spray: [0.6, -0.4] }] } },
   // the werewolf: he is only held; the hero keeps further off, for he is bigger
   vrika: { front: { ...genericFront, path: genericFront.path.map(([t, x, y]) => [t, x - 12, y] as [number, number, number?]) } },
 };

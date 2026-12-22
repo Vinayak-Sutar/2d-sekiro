@@ -91,23 +91,23 @@ export class Padati extends Enemy {
   private gait = new Gait();
   private plant = new Plant();
   private pose: Pose = IDLE;
-  private joints: Joints = solve(IDLE);
+  protected joints: Joints = solve(IDLE);
   private from: Pose = IDLE;
   private blend = 99;
   private blendLen = 7;
   private key = '';
-  private clock = Math.floor(Math.random() * 200);
+  protected clock = Math.floor(Math.random() * 200);
   private drawnFacing = 1;
   private lead = true;
-  private blow: BlowName = 'swing';
-  private cd = Math.round(rand(30, 60));
+  protected blow: BlowName = 'swing';
+  protected cd = Math.round(rand(30, 60));
   /** trails behind him when he moves: the turban's loose end */
   private lag = 0;
 
   private far = new RimLayer();
   private body = new RimLayer();
   private front = new RimLayer();
-  private dress: ReturnType<typeof dress>;
+  protected dress: ReturnType<typeof dress>;
 
   constructor(x: number, y: number, seed?: number) {
     super(x, y, 16, 46, 30);
@@ -127,13 +127,23 @@ export class Padati extends Enemy {
     this.markLift = 8 + (this.looks.tall - 1) * 46;
   }
 
+  /** A side's colours, over his own. */
+  wear(vest: string, turban: string, dhoti: string) {
+    const f = 0.9 + this.looks!.fade * 0.2;
+    Object.assign(this.dress, { VEST: shade(vest, f), VEST_SHADE: shade(vest, 0.66 * f), TURBAN: shade(turban, f), TURBAN_SHADE: shade(turban, 0.66 * f), DHOTI: shade(dhoti, f), DHOTI_FAR: shade(dhoti, 0.66 * f), DHOTI_SHADE: shade(dhoti, 0.72 * f) });
+    return this;
+  }
   recoverState() { return 'stance'; }
+
+  /** Frames until the blow he has begun lands; -1 when there is none coming. */
+  get toHit() { return this.state === 'blow' && !this.dead ? Math.max(-1, BLOWS[this.blow].hit - this.t) : -1; }
 
   /** One perfect deflect is enough: the axe is thrown wide and he is wide open. */
   onParried(w: World, _hb?: Hitbox) { this.addPosture(w, this.postureMax); }
 
   onPoiseBreak(_w: World) { if (this.state !== 'broken' && this.state !== 'down') this.setState('flinch'); }
 
+  thrownDown(w: World) { this.onSwept(w); }
   onSwept(w: World) {
     if (this.state === 'broken' || this.state === 'down') return;
     this.setState('down');
@@ -158,7 +168,7 @@ export class Padati extends Enemy {
         this.facePlayer(w);
         if (w.player.state === 'dead') { this.vx = 0; if (this.t > 90) this.setState('idle'); break; }
         // he comes on to axe's length; if someone else is striking he waits his turn a little further off
-        const busy = w.enemies.some((e) => e !== this && !e.dead && e.state === 'blow'), want = busy ? 100 : 66;
+        const busy = this.waits(w), want = busy ? 100 : 66;
         if (adx > want + 12) this.vx = this.facing * (adx > 170 ? 104 : 66);
         else if (adx < want - 30) this.vx = -this.facing * 40;
         else this.vx = 0;
@@ -168,7 +178,7 @@ export class Padati extends Enemy {
           this.vx += (Math.sign(this.cx - e.cx) || (w.enemies.indexOf(this) % 2 ? 1 : -1)) * 46;
         }
         if (this.cd > 0) this.cd--;
-        else if (!busy && adx < 100 && this.distY(w) < 70 && this.grounded) {
+        else if (!this.still && !busy && adx < 100 && this.distY(w) < 70 && this.grounded) {
           this.blow = Math.random() < 0.5 ? 'chop' : 'swing';
           this.lead = this.joints.anF.x >= this.joints.anB.x;
           this.newAttack();
@@ -377,7 +387,7 @@ export class Padati extends Enemy {
   }
 
   /** The axe: a long wooden haft, iron-shod, and a broad curved blade that leads the swing. */
-  private axe(g: CanvasRenderingContext2D, j: Joints, edge: number, flat: string | null) {
+  protected axe(g: CanvasRenderingContext2D, j: Joints, edge: number, flat: string | null) {
     const v = vsub(j.swordTip, j.swordBase), L = Math.hypot(v.x, v.y) || 1, d = { x: v.x / L, y: v.y / L }, s = L / 29;
     const e = clamp(edge, -1, 1), n = { x: -d.y * e, y: d.x * e }; // the edge side; narrows as the head is turned
     const at = (l: number, w: number): Vec => vadd(vadd(j.swordBase, vmul(d, l * s)), vmul(n, w));

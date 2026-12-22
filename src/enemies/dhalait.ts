@@ -144,6 +144,12 @@ export class Dhalait extends Enemy {
     this.wooden = true;
   }
 
+  /** A side's colours, over his own. */
+  wear(coat: string, wrap: string, dhoti: string) {
+    const f = 0.9 + this.looks!.fade * 0.2;
+    Object.assign(this.dress, { COAT: shade(coat, f), COAT_SHADE: shade(coat, 0.66 * f), WRAP: shade(wrap, f), WRAP_SHADE: shade(wrap, 0.67 * f), DHOTI: shade(dhoti, f), DHOTI_FAR: shade(dhoti, 0.65 * f), DHOTI_SHADE: shade(dhoti, 0.73 * f) });
+    return this;
+  }
   recoverState() { return 'stance'; }
 
   onParried(w: World, hb?: Hitbox) {
@@ -154,6 +160,7 @@ export class Dhalait extends Enemy {
   }
   onPoiseBreak(_w: World) { if (this.state !== 'broken' && this.state !== 'down' && this.state !== 'ablaze') this.setState('flinch'); }
 
+  thrownDown(w: World) { this.onSwept(w); }
   onSwept(w: World) {
     if (this.state === 'broken' || this.state === 'down') return;
     this.setState('down');
@@ -195,6 +202,7 @@ export class Dhalait extends Enemy {
     if (this.unaware) this.notice(w);
     const end = s.take(hb);
     if (end === 'splits') {
+      w.lesson?.note(hb.kind === 'thrust' ? 'split' : 'worn', w);
       this.shield = null;
       w.actors.push(new Splinters(w, at.x, at.y, dir, this.facing, this.feetY, 1 - was / s.max));
       if (hb.kind === 'thrust') w.fx.push(new TextPop(this.cx, this.y - 10, 'Shield split', '#ffe0a0', 10, 0.9));
@@ -254,7 +262,7 @@ export class Dhalait extends Enemy {
         const wants = p.cx < this.cx ? -1 : 1;
         this.behind = wants !== this.facing ? this.behind + 1 : 0;
         if (this.behind > (this.shield ? TURN : 4)) { this.facing = wants; this.behind = 0; sfx.play('cloth', 0.5); }
-        const busy = w.enemies.some((e) => e !== this && !e.dead && e.state === 'blow'), want = busy ? 104 : this.shield ? 58 : 66;
+        const busy = this.waits(w), want = busy ? 104 : this.shield ? 58 : 66;
         if (wants !== this.facing) this.vx = 0;
         else if (adx > want + 12) this.vx = this.facing * (adx > 180 ? 88 : this.shield ? 50 : 66);
         else if (adx < want - 34) this.vx = -this.facing * 34;
@@ -265,7 +273,7 @@ export class Dhalait extends Enemy {
         }
         const enough = !!this.shield && this.pelted >= 3 && adx < 74;
         if (this.cd > 0) this.cd--;
-        if (wants === this.facing && this.grounded && this.distY(w) < 70 && (enough || (!busy && this.cd <= 0 && adx < 96))) {
+        if (!this.still && wants === this.facing && this.grounded && this.distY(w) < 70 && (enough || (!busy && this.cd <= 0 && adx < 96))) {
           this.blow = this.shield && (enough || (adx < 62 && Math.random() < 0.5)) ? 'shove' : 'cut';
           this.pelted = 0;
           this.lead = this.joints.anF.x >= this.joints.anB.x;

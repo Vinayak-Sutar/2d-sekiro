@@ -37,7 +37,9 @@ export class Purse {
 /** What each foe's breath is worth, and how much gold he may carry. */
 const WORTH: Record<string, [pran: number, gold: number]> = {
   Padati: [30, 4], Dhalait: [45, 6], Gadadhar: [60, 8], Dvarapala: [160, 25],
+  'Maha Gadadhar': [220, 40], Pattadhar: [240, 40], Gajraj: [260, 40], Senapati: [420, 60],
   Husk: [20, 3], Spearman: [30, 4], Shadow: [35, 4], Ronin: [60, 8], 'Oni Monk': [70, 8], 'Shield Brute': [60, 6],
+  Chamgadar: [10, 0], 'Matka Chor': [15, 0], Bichhu: [25, 3], Kathputli: [35, 5], Golandaz: [30, 6],
   'Lantern Archer': [25, 3], 'Kagerō': [300, 40], 'Jade Sentinel': [400, 50],
 };
 
@@ -145,6 +147,8 @@ class Wisp {
 class Thing {
   done = false;
   hits = 0;
+  /** walked off with (Matka Chor): not even shards are left */
+  gone = false;
   t = rand(0, 10);
   open = 0;
   constructor(public def: LootDef, public key: string) {}
@@ -180,8 +184,9 @@ export class Loot {
     const p = w.player, purse = w.purse;
     // the fallen give up their breath
     for (const e of w.enemies) {
-      if (!e.dead || this.paid.has(e)) continue;
+      if (!(e.dead || e.spared) || this.paid.has(e)) continue;
       this.paid.add(e);
+      if (w.battle && !e.credit) continue; // (another man's work)
       const worth = WORTH[e.name];
       if (!worth) continue; // training posts and lanterns have none
       const [pran, gold] = worth, n = Math.max(3, Math.min(10, Math.round(pran / 15)));
@@ -246,6 +251,13 @@ export class Loot {
     }
   }
 
+  /** The nearest whole pot on this floor, for one who wants to hide in it (never one under the hero's nose). */
+  potNear(x: number, y: number, reach: number, notNear: number): { x: number; take: () => void } | null {
+    let best: Thing | null = null;
+    for (const t of this.things) if (!t.done && t.def.kind === 'pot' && Math.abs(t.def.y - y) < 6 && Math.abs(t.def.x - x) < reach && Math.abs(t.def.x - notNear) > 60 && (!best || Math.abs(t.def.x - x) < Math.abs(best.def.x - x))) best = t;
+    return best && { x: best.def.x, take: () => { best!.done = best!.gone = true; } };
+  }
+
   /** Throw out this much gold as coins (big ones are worth five). */
   spill(x: number, y: number, gold: number) {
     const big = Math.floor(gold / 10);
@@ -259,7 +271,7 @@ export class Loot {
     if (lost?.level === this.levelId) drawLost(ctx, lost.x, lost.y, w.frame / 60);
     for (const t of this.things) {
       const { x, y, kind } = t.def;
-      if (kind === 'pot') { if (!t.done) drawPot(ctx, x, y, t.t); else drawShards(ctx, x, y); }
+      if (kind === 'pot') { if (!t.done) drawPot(ctx, x, y, t.t); else if (!t.gone) drawShards(ctx, x, y); }
       else if (kind === 'chest') drawChest(ctx, x, y, t.open, t.hits && !t.done ? Math.sin(t.t * 60) * 1.2 : 0);
       else if (!t.done) drawRelic(ctx, x, y, t.t, RELICS[t.def.id ?? '']?.color ?? '#e8b04a', t.def.id ?? '');
     }
@@ -274,7 +286,8 @@ export class Loot {
 
 // ───────────────────────────────────────────── drawing
 
-function drawPot(ctx: CanvasRenderingContext2D, x: number, y: number, t: number) {
+/** `lid`: how far it is lifted, by something inside. */
+export function drawPot(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, lid = 0) {
   const wob = Math.sin(t * 1.3) * 0.02;
   ctx.save(); ctx.translate(x, y); ctx.rotate(wob);
   ctx.fillStyle = '#16120f';
@@ -288,6 +301,12 @@ function drawPot(ctx: CanvasRenderingContext2D, x: number, y: number, t: number)
   ctx.strokeStyle = '#e8c27a'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(-8.5, -11); ctx.quadraticCurveTo(0, -8, 8.5, -11); ctx.stroke(); // a painted band
   ctx.fillStyle = '#16120f'; ctx.fillRect(-6, -23, 12, 2.2);
+  if (lid > 0.1) {
+    ctx.fillStyle = '#0c0808'; ctx.fillRect(-5, -23 - lid, 10, lid + 2);
+    for (const s of [-1, 1]) { ctx.fillStyle = '#ffd84a'; ctx.beginPath(); ctx.ellipse(s * 2.1, -21.6 - lid * 0.4, 1.35, Math.min(1.5, lid * 0.4), 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#16120f'; ctx.fillRect(s * 2.1 - 0.35, -22.6 - lid * 0.4, 0.8, 2); }
+    ctx.fillStyle = '#16120f'; ctx.beginPath(); ctx.ellipse(0, -23.4 - lid, 7.2, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9a4f2c'; ctx.beginPath(); ctx.ellipse(-0.6, -24 - lid, 5.4, 1.2, 0, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 

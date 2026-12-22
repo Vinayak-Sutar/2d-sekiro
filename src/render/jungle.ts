@@ -244,7 +244,7 @@ export function flower(c: C, x: number, y: number, r: number, petal: string, hea
 }
 
 // ───────────────────────────────────────────── the stage
-interface Sheet { depth: number; rise: number; cv: HTMLCanvasElement; s: number; haze: number }
+interface Sheet { depth: number; rise: number; cv: HTMLCanvasElement; s: number; haze: number; half: number }
 interface Vine { x: number; y: number; l: number; w: number; phase: number; leaves: number }
 
 /** Where the water falls, on the second sheet. */
@@ -260,23 +260,30 @@ export class Jungle implements StageArt {
   private res = 0;
   private time = 0;
   private vines: Vine[] = [];
+  /** a wide clearing: how much further than the first one the camera goes, to either side */
+  private more: number;
+  /** half the width of the painted ground (it is seen leaning, so it has to be far wider than the clearing) */
+  private get side() { const { left, right } = this.def; return this.more ? ((right - left) / 2 + 160) * 1.66 : (right - left) / 2 + 280; }
 
   constructor(public def: StageDef) {
-    for (let i = 0; i < 15; i++) this.vines.push({ x: -640 + i * 92 + hash2(i, 61) * 50, y: -318 - hash2(i, 62) * 30, l: 56 + hash2(i, 63) * 104, w: 1.1 + hash2(i, 64) * 1.2, phase: i * 1.9, leaves: 5 + Math.floor(hash2(i, 65) * 8) });
+    this.more = Math.max(0, (def.right - def.left) / 2 - 960);
+    const extra = Math.ceil((this.more * 0.58) / 92);
+    for (let i = -extra; i < 15 + extra; i++) this.vines.push({ x: -640 + i * 92 + hash2(i, 61) * 50, y: -318 - hash2(i, 62) * 30, l: 56 + hash2(i, 63) * 104, w: 1.1 + hash2(i, 64) * 1.2, phase: i * 1.9, leaves: 5 + Math.floor(hash2(i, 65) * 8) });
   }
 
   /** Paint everything that stands still, at the resolution it will be seen at. */
   private paint(res: number) {
     this.res = res;
-    const sheet = (depth: number, rise: number, haze: number, soft: number, draw: (c: C) => void): Sheet => {
+    const more = this.more, sheet = (depth: number, rise: number, haze: number, soft: number, draw: (c: C) => void, half = HALF): Sheet => {
       const s = Math.max(0.5, res * soft), cv = document.createElement('canvas');
-      cv.width = Math.ceil(HALF * 2 * s); cv.height = Math.ceil((UP + DOWN) * s);
+      cv.width = Math.ceil(half * 2 * s); cv.height = Math.ceil((UP + DOWN) * s);
       const c = cv.getContext('2d')!;
-      c.setTransform(s, 0, 0, s, HALF * s, UP * s);
+      c.setTransform(s, 0, 0, s, half * s, UP * s);
       c.lineJoin = 'round';
       draw(c);
-      return { depth, rise, cv, s, haze };
+      return { depth, rise, cv, s, haze, half };
     };
+    const near = HALF + more * 0.58;
     this.sheets = [
       // 1. hills and giants, all but lost
       sheet(0.05, 0.08, 0.5, 0.45, (c) => {
@@ -362,7 +369,8 @@ export class Jungle implements StageArt {
           const x = r(-670, 670), edge = Math.min(1, Math.abs(x) / 260), y = 4 - r(0, 10 + 26 * edge);
           flower(c, x, y, r(2.4, 4.4), ['#e8672f', '#f0a33a', '#f3e6d0', '#d6456a'][Math.floor(r(0, 4))], '#f8dd7a', r(0, 6));
         }
-      }),
+        if (more) this.wider(c, t, bark, stone, near);
+      }, near),
     ];
     // in front of everyone: leaves out of focus in the corners
     this.front = sheet(1.22, 1.2, 0, 0.35, (c) => {
@@ -373,13 +381,31 @@ export class Jungle implements StageArt {
         fern(c, 930 + i + s * 20, x + r(-10, 10), 88, r(48, 66), t, 6);
       }
       for (let i = 0; i < 9; i++) { const x = -560 + i * 140; if (Math.abs(x) < 250) continue; foliage(c, 960 + i, x + Math.sign(x) * 10, -306, 78, 26, t, 12); }
-    });
+      if (more) for (const s of [-1, 1]) for (let x = 690, i = 0; x < HALF + more * 1.22; x += 150, i++) { // (only the roof: nothing may hide a fight)
+        foliage(c, 980 + i + s * 40, s * x, -306, 78, 26, t, 12);
+        if (x > HALF + more * 1.22 - 260) for (let n = 0; n < 3; n++) { paddle(c, 1040 + i * 5 + n + s, s * (x + n * 34), 96, r(62, 88), -Math.PI / 2 - s * r(0.1, 0.85), -s * r(0.2, 0.9), t); fern(c, 1080 + i * 5 + n + s, s * (x + n * 34), 88, 56, t, 6); }
+      }
+    }, HALF + more * 1.22);
     this.paintGround(res);
+  }
+
+  /** The nearest trees, carried on to either side of a wide clearing. */
+  private wider(c: C, t: Tones, bark: Tones, stone: Tones, half: number) {
+    const r = dice(171);
+    for (const s of [-1, 1]) {
+      for (let x = 650, i = 0; x < half + 40; x += 62, i++) {
+        const q = s * (x + r(-12, 12));
+        foliage(c, 1500 + i + s * 200, q, -292 + r(-8, 14), r(56, 82), r(26, 40), t, 8.5); foliage(c, 1540 + i + s * 200, q, -352, 84, 44, t, 10);
+        foliage(c, 1580 + i + s * 200, q, 6 + r(-3, 4), r(28, 44), r(14, 24), t, 6.5); fern(c, 1620 + i + s * 200, q + 20, 12, r(30, 50), t, 8);
+        for (let n = 0; n < 4; n++) flower(c, q + r(-30, 30), 4 - r(0, 28), r(2.4, 4.4), ['#e8672f', '#f0a33a', '#f3e6d0', '#d6456a'][Math.floor(r(0, 4))], '#f8dd7a', r(0, 6));
+      }
+      for (let x = 800, i = 0; x < half; x += 236, i++) { trunk(c, 1660 + i + s * 20, s * x, 16, r(60, 82), 440, -s * r(14, 34), bark, '#b9c06e'); creeper(c, 1680 + i + s * 20, s * x - 14, -320, s * x + 22, -50, 12, t, 6); post(c, 1700 + i * 2 + s * 20, s * (x - 108), 8, r(56, 80), s * 0.08, stone, t); }
+    }
   }
 
   /** The floor of the clearing: beaten earth, old paving going under moss and grass. Seen from a little above. */
   private paintGround(res: number) {
-    const { cx, left, right } = this.def, W = right - left + 560, s = Math.min(res, 3), cv = document.createElement('canvas');
+    const { cx, yard } = this.def, W = this.side * 2, F = this.more ? W / 1960 : 1, s = Math.min(res, this.more ? 2 : 3), cv = document.createElement('canvas');
     cv.width = Math.ceil(W * s); cv.height = Math.ceil((FRONT - BACK + 30) * s);
     const c = cv.getContext('2d')!, r = dice(21);
     c.setTransform(s, 0, 0, s, (W / 2) * s, (-BACK + 20) * s); // x = 0 at the middle, y = 0 on the line they stand on
@@ -388,12 +414,23 @@ export class Jungle implements StageArt {
     c.fillStyle = g; c.fillRect(-W / 2, BACK, W, FRONT - BACK + 20);
     const at = (x: number, d: number) => x * grow(d);
     // trodden earth down the middle
-    for (let i = 0; i < 90; i++) { const d = r(-12, 60), x = at(r(-330, 330), d); c.fillStyle = i % 3 ? '#8a7440' : '#b0935a'; c.globalAlpha = r(0.05, 0.16); c.beginPath(); c.ellipse(x, d, r(30, 80) * grow(d), r(2, 6) * grow(d), 0, 0, Math.PI * 2); c.fill(); }
+    for (let i = 0; i < 90 * F; i++) { const d = r(-12, 60), x = at(r(-330 * F, 330 * F), d); c.fillStyle = i % 3 ? '#8a7440' : '#b0935a'; c.globalAlpha = r(0.05, 0.16); c.beginPath(); c.ellipse(x, d, r(30, 80) * grow(d), r(2, 6) * grow(d), 0, 0, Math.PI * 2); c.fill(); }
     c.globalAlpha = 1;
+    if (yard !== undefined) { // the yard: red earth, raked and trodden, its edge uneven
+      const x0 = yard - cx, x1 = this.def.right - cx + 60;
+      for (let layer = 0; layer < 3; layer++) {
+        c.fillStyle = ['#8a4a26', '#a35c30', '#b8743f'][layer]; c.globalAlpha = [0.62, 0.4, 0.3][layer];
+        c.beginPath(); for (let d = -15 + layer * 3; d <= 92; d += 4) c.lineTo(at(x0 + 8 + layer * 26 + r(-9, 9), d), d); for (let d = 92; d >= -15 + layer * 3; d -= 4) c.lineTo(at(x1, d), d); c.closePath(); c.fill();
+      }
+      const sh = c.createLinearGradient(0, 10, 0, 96); sh.addColorStop(0, 'rgba(30,16,8,0)'); sh.addColorStop(1, 'rgba(30,16,8,0.62)'); c.globalAlpha = 1; c.fillStyle = sh; c.fillRect(at(x0, 0), 10, at(x1, 96) - at(x0, 0), 90);
+      for (let i = 0; i < 210; i++) { const d = r(-12, 80), k = grow(d); c.strokeStyle = i % 3 ? '#6d3719' : '#d09a5e'; c.globalAlpha = r(0.12, 0.34); c.lineWidth = r(0.5, 1.3) * k; const x = at(r(x0 + 30, x1), d), l = r(10, 46) * k; c.beginPath(); c.moveTo(x, d); c.quadraticCurveTo(x + l / 2, d + r(-1.4, 1.4) * k, x + l, d + r(-0.8, 0.8)); c.stroke(); }
+      c.globalAlpha = 1;
+    }
     // paving stones, some gone, all sunk a little differently
     const rows = [-14, -5, 8, 26, 50, 84];
-    for (let i = 0; i < rows.length - 1; i++) for (let k = -9; k <= 9; k++) {
-      if (r() < 0.3 + Math.abs(k) * 0.035) continue;
+    for (let i = 0; i < rows.length - 1; i++) for (let k = -Math.round(9 * F); k <= 9 * F; k++) {
+      if (r() < 0.3 + (Math.abs(k) / F) * 0.035) continue;
+      if (yard !== undefined && k * 58 + 60 > yard - cx) continue; // (no paving in the yard)
       const x0 = k * 58 + (i % 2) * 29 + r(-3, 3), x1 = x0 + 54 + r(-6, 1), a = rows[i] + 0.8, b = rows[i + 1] - 0.8, j = () => r(-1.6, 1.6);
       const P: [number, number][] = [[at(x0, a) + j(), a], [at((x0 + x1) / 2, a), a + r(-0.5, 0.5)], [at(x1, a) + j(), a], [at(x1, b) + j(), b], [at((x0 + x1) / 2, b), b + r(-0.6, 0.6)], [at(x0, b) + j(), b]];
       const shape = () => { c.beginPath(); P.forEach(([u, v], n) => (n ? c.lineTo(u, v) : c.moveTo(u, v))); c.closePath(); };
@@ -404,11 +441,11 @@ export class Jungle implements StageArt {
     }
     c.globalAlpha = 1;
     // moss creeping in, then light lying in patches
-    for (let i = 0; i < 130; i++) { const d = r(-14, 84), x = at(r(-420, 420), d), k = grow(d); c.fillStyle = blend(['#5d7a34', '#7d9440', '#3f5e2c'][i % 3], '#16241a', clamp(d / 110, 0, 1)); c.globalAlpha = r(0.2, 0.6); c.beginPath(); c.ellipse(x, d, r(6, 22) * k, r(0.8, 2.4) * k, 0, 0, Math.PI * 2); c.fill(); }
-    for (let i = 0; i < 26; i++) { const d = r(-10, 40), x = at(r(-320, 320), d), k = grow(d); c.fillStyle = '#fdf6b4'; c.globalAlpha = r(0.08, 0.2); c.beginPath(); c.ellipse(x, d, r(12, 44) * k, r(1.4, 3.6) * k, 0, 0, Math.PI * 2); c.fill(); }
+    for (let i = 0; i < 130 * F; i++) { const d = r(-14, 84), X = r(-420 * F, 420 * F), x = at(X, d), k = grow(d); if (yard !== undefined && X > yard - cx && i % 4) continue; c.fillStyle = blend(['#5d7a34', '#7d9440', '#3f5e2c'][i % 3], '#16241a', clamp(d / 110, 0, 1)); c.globalAlpha = r(0.2, 0.6); c.beginPath(); c.ellipse(x, d, r(6, 22) * k, r(0.8, 2.4) * k, 0, 0, Math.PI * 2); c.fill(); }
+    for (let i = 0; i < 26 * F; i++) { const d = r(-10, 40), x = at(r(-320 * F, 320 * F), d), k = grow(d); c.fillStyle = '#fdf6b4'; c.globalAlpha = r(0.08, 0.2); c.beginPath(); c.ellipse(x, d, r(12, 44) * k, r(1.4, 3.6) * k, 0, 0, Math.PI * 2); c.fill(); }
     c.globalAlpha = 1;
     // fallen leaves, and grass along the far edge and toward us
-    for (let i = 0; i < 150; i++) { const d = r(-12, 88), k = grow(d); c.fillStyle = blend(['#c98a35', '#a5622a', '#b7b04a', '#7f9a3c'][i % 4], '#1c2418', clamp(d / 120, 0, 0.7)); c.beginPath(); c.save(); c.translate(at(r(-400, 400), d), d); c.scale(1, 0.4); leaf(c, 0, 0, r(3, 5.5) * k, 1.1 * k, r(0, 6)); c.fill(); c.restore(); }
+    for (let i = 0; i < 150 * F; i++) { const d = r(-12, 88), k = grow(d); c.fillStyle = blend(['#c98a35', '#a5622a', '#b7b04a', '#7f9a3c'][i % 4], '#1c2418', clamp(d / 120, 0, 0.7)); c.beginPath(); c.save(); c.translate(at(r(-400 * F, 400 * F), d), d); c.scale(1, 0.4); leaf(c, 0, 0, r(3, 5.5) * k, 1.1 * k, r(0, 6)); c.fill(); c.restore(); }
     const strips = [BACK + 4, -8, 2, 50, 60, 70, 80].map((d) => {
       const q = document.createElement('canvas');
       q.width = cv.width; q.height = Math.ceil(32 * s);
@@ -422,13 +459,13 @@ export class Jungle implements StageArt {
       for (let n = 0; n < 3; n++) { to.fillStyle = t[n]; to.beginPath(); for (let i = 0; i < 5; i++) leaf(to, x + r(-4, 4) * grow(d), d + 0.6, h * r(0.6, 1.1), h * 0.09, -Math.PI / 2 + r(-0.6, 0.6)); to.fill(); }
     };
     for (let x = -W / 2; x < W / 2; x += 7) tuft(x + r(-3, 3), BACK + 3 + r(0, 2), r(5, 11), tones(0.12, 0.7));
-    for (let i = 0; i < 36; i++) { const d = r(-12, 6); tuft(at(r(-400, 400), d), d, r(3, 6), tones(0.1, 0.8)); }
-    for (let i = 0; i < 46; i++) { const d = r(46, 85); tuft(at(r(-420, 420), d), d, r(9, 17), tones(0, 0.3)); }
+    for (let i = 0; i < 36 * F; i++) { const d = r(-12, 6); tuft(at(r(-400 * F, 400 * F), d), d, r(3, 6), tones(0.1, 0.8)); }
+    for (let i = 0; i < 46 * F; i++) { const d = r(46, 85); tuft(at(r(-420 * F, 420 * F), d), d, r(9, 17), tones(0, 0.3)); }
     this.ground = cv;
   }
 
   drawBack(ctx: C, cam: Camera, viewW: number, viewH: number, dt: number) {
-    const m = ctx.getTransform(), res = clamp(Math.ceil(m.a * 2) / 2, 1, 3);
+    const m = ctx.getTransform(), res = clamp(Math.ceil((m.a / cam.cineZoom) * 2) / 2, 1, 3);
     if (res !== this.res) this.paint(res);
     this.time += dt;
     const t = this.time, off = cam.x - this.def.cx, rest = viewH * 0.8, up = this.def.floorY - cam.y + viewH / 2 - rest, mid = viewW / 2;
@@ -443,7 +480,7 @@ export class Jungle implements StageArt {
 
     this.sheets.forEach((L, i) => {
       const x = mid - off * L.depth, y = rest - 14 + up * L.rise;
-      ctx.drawImage(L.cv, x - HALF, y - UP, HALF * 2, UP + DOWN);
+      ctx.drawImage(L.cv, x - L.half, y - UP, L.half * 2, UP + DOWN);
       if (i === 1) { this.water(ctx, x, y, t); this.birds(ctx, x, y, t); }
       if (L.haze) this.haze(ctx, viewW, y + 10, 150, '238,243,190', L.haze);
       if (i === 2) this.shafts(ctx, mid - off * 0.3, rest + up * 0.4, t);
@@ -548,10 +585,11 @@ export class Jungle implements StageArt {
   private fireflies(ctx: C, ox: number, oy: number, t: number) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 26; i++) {
+    const F = 1 + (this.more * 0.75) / 420;
+    for (let i = 0; i < 26 * F; i++) {
       const b = Math.sin(t * (0.9 + hash2(i, 81) * 0.8) + i * 2.3);
       if (b < 0) continue;
-      const x = ox - 420 + hash2(i, 82) * 840 + Math.sin(t * 0.35 + i * 1.3) * 26, y = oy - 14 - hash2(i, 83) * 130 + Math.sin(t * 0.5 + i * 2.7) * 13, r = 5 + 3 * b;
+      const x = ox + (hash2(i, 82) * 840 - 420) * F + Math.sin(t * 0.35 + i * 1.3) * 26, y = oy - 14 - hash2(i, 83) * 130 + Math.sin(t * 0.5 + i * 2.7) * 13, r = 5 + 3 * b;
       const g = ctx.createRadialGradient(x, y, 0.2, x, y, r);
       g.addColorStop(0, `rgba(250,255,170,${0.85 * b})`); g.addColorStop(0.3, `rgba(214,240,110,${0.32 * b})`); g.addColorStop(1, 'rgba(190,230,90,0)');
       ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
@@ -560,10 +598,11 @@ export class Jungle implements StageArt {
   }
 
   drawFloor(ctx: C, camX: number, v: { x: number; y: number; w: number; h: number }) {
-    const { floorY: fy, cx, left, right } = this.def, W = right - left + 560;
+    const { floorY: fy, cx, left, right } = this.def, W = this.side * 2;
     if (!this.ground) this.paint(this.res || 2);
     // the sheet is painted as seen from the middle; leaned over, it is seen from wherever the camera is
     const cv = this.ground!, shift = cx - camX;
+    ctx.fillStyle = '#1d2a18'; ctx.fillRect(v.x - 20, fy + FRONT * 0.45, v.w + 40, FRONT * 0.6); // (leaned over at the far ends, the sheet does not reach the corners)
     ctx.save();
     ctx.transform(1, 0, shift / -HORIZON, 1, cx, fy);
     ctx.drawImage(cv, -W / 2, BACK - 20, W, FRONT - BACK + 30);
@@ -604,7 +643,7 @@ export class Jungle implements StageArt {
     const off = cam.x - this.def.cx, rest = viewH * 0.8, up = this.def.floorY - cam.y + viewH / 2 - rest, sway = Math.sin(this.time * 0.6) * 1.6;
     ctx.save();
     ctx.globalAlpha = 0.94;
-    ctx.drawImage(L.cv, viewW / 2 - off * L.depth - HALF + sway, rest + 18 + up * L.rise - UP, HALF * 2, UP + DOWN);
+    ctx.drawImage(L.cv, viewW / 2 - off * L.depth - L.half + sway, rest + 18 + up * L.rise - UP, L.half * 2, UP + DOWN);
     ctx.restore();
   }
 

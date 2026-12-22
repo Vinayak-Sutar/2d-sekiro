@@ -8,7 +8,7 @@ type C = CanvasRenderingContext2D;
 
 /** The colour each spell and tool is known by. */
 export const TINT: Record<string, string> = {
-  fireDart: '#ff9a4a', fireball: '#ff6a2a', roots: '#8fd06a', levitate: '#b79cff', frost: '#a8e4ff', earthRipple: '#d8b070', risingFang: '#f1e4c2',
+  fireDart: '#ff9a4a', fireball: '#ff6a2a', roots: '#8fd06a', levitate: '#b79cff', frost: '#a8e4ff', wind: '#8fe3cf', earthRipple: '#d8b070', risingFang: '#f1e4c2',
   knives: '#dcd6c4', sleepDart: '#cfe8a8', smokeBomb: '#a9a2ac', firePot: '#ff9a4a', flask: '#ffcf6a',
 };
 
@@ -41,6 +41,12 @@ export function drawSpellIcon(c: C, id: string, x: number, y: number, r: number)
       break;
     case 'frost':
       crystal(c, -3.6, 6, 4, 8.5, -0.35, 1); crystal(c, 3.8, 6, 4, 7.5, 0.4, 1); crystal(c, 0, 6.6, 5, 13.4, 0.03, 1);
+      break;
+    case 'wind':
+      for (const [y, x0, x1, r, d] of [[-2.6, -7.6, 2.6, 2.7, -1], [1.2, -8, 4.6, 2.3, -1], [4.6, -5.6, 0.6, 1.9, 1]]) {
+        const go = () => { c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.arc(x1, y + d * r, r, d > 0 ? -Math.PI / 2 : Math.PI / 2, d > 0 ? Math.PI * 0.95 : -Math.PI * 0.95, d < 0); c.stroke(); };
+        c.strokeStyle = '#17443c'; c.lineWidth = 2.6; go(); c.strokeStyle = y === 1.2 ? '#e8fff6' : '#8fe3cf'; c.lineWidth = 1.4; go();
+      }
       break;
     case 'earthRipple':
       for (const [a, h] of [[-6.4, 4], [-3.6, 6.4], [3.6, 6.4], [6.4, 4]]) { c.fillStyle = '#b98f55'; c.beginPath(); c.moveTo(a - 1.7, 5.6); c.lineTo(a + Math.sign(a) * 0.8, 5.6 - h); c.lineTo(a + 1.7, 5.6); c.fill(); }

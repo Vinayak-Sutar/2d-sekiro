@@ -1,4 +1,4 @@
-import { clamp, damp, Rect, approach } from './math';
+import { clamp, damp, Rect, approach, lerp } from './math';
 import { noise1 } from './rng';
 
 /** Smooth follow camera with look-ahead, room clamping, trauma shake and zoom kicks. */
@@ -12,6 +12,27 @@ export class Camera {
   private lookX = 0;
   private time = 0;
   room: Rect | null = null;
+  /** a close-up: the place in the world to look at and how near; null = none. The whole picture is enlarged (see `close`) */
+  focus: { x: number; y: number; zoom: number; /** how quickly it gets there (1 = at once) */ ease?: number } | null = null;
+  cineZoom = 1;
+  private cineX = 0; private cineY = 0;
+
+  /** Move towards the close-up, or back out of it. */
+  updateFocus() {
+    const f = this.focus, e = f?.ease ?? 0.07;
+    if (f && this.cineZoom < 1.002) { this.cineX = this.x; this.cineY = this.y; }
+    this.cineZoom += ((f?.zoom ?? 1) - this.cineZoom) * e;
+    if (!f && this.cineZoom < 1.002) this.cineZoom = 1;
+    this.cineX += ((f ? f.x : this.x) - this.cineX) * e; this.cineY += ((f ? f.y : this.y) - this.cineY) * e;
+  }
+  /** Enlarge everything drawn after this, never showing past the edge of the picture. */
+  close(ctx: CanvasRenderingContext2D, alpha = 1) {
+    const z = this.cineZoom;
+    if (z === 1) return;
+    const mx = (this.viewW / 2) * (1 - 1 / z), my = (this.viewH / 2) * (1 - 1 / z);
+    ctx.translate(this.viewW / 2, this.viewH / 2); ctx.scale(z, z);
+    ctx.translate(-this.viewW / 2 - clamp(this.cineX - lerp(this.px, this.x, alpha), -mx, mx), -this.viewH / 2 - clamp(this.cineY - lerp(this.py, this.y, alpha), -my, my));
+  }
 
   addTrauma(t: number) { this.trauma = Math.min(1, this.trauma + t); }
   kick(z: number) { this.zoomKick = Math.max(this.zoomKick, z); }

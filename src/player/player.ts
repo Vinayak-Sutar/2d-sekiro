@@ -23,6 +23,7 @@ import { SLOTS, inSlot } from '../skills/slots';
 import { TOOLS, flask, toolAt } from '../tools/pouch';
 import { REST } from '../tools/rest';
 import { Anchor, drawRope, findHookTarget } from './grapple';
+import { SmearKind, drawSmear, drawThrust, dust as paintedDust, fxReady } from '../art/fx';
 
 export const DT = 1 / 60;
 const anySkillBuffered = (f: number) =>
@@ -57,6 +58,8 @@ export class Player implements Body {
   coyote = 0;
   clinging = false;
   clingT = 0;
+  /** frames since this grab (clingT runs on through a let-go, so he cannot hang for ever) */
+  gripT = 0;
   jumpCut = false;
   wallLock = 0;
   /** frames left in the wall-kick somersault (pure animation) */
@@ -123,6 +126,8 @@ export class Player implements Body {
   guardHeld = false;
   /** Posture: no stamina bar, but blocks wear it down. Full = guard break. */
   posture = 0;
+  /** filming: no bar over his head */
+  barHidden = false;
   postureT = 999;
   /** Length of the current hurt/recoil state. */
   hurtLen = 16;
@@ -388,15 +393,20 @@ export class Player implements Body {
     this.joints = solve(this.pose);
     this.joints.blade = sword;
     this.joints.sign = this.state === 'skill' && sword === 'belt' ? this.skill?.sign?.(this, this.t) : undefined;
-    if (this.poseFacing !== this.facing) { this.poseFacing = this.facing; this.prevJoints = this.joints; }
+    this.joints.wall = this.hanging;
+    if (this.poseFacing !== this.bodyFacing) { this.poseFacing = this.bodyFacing; this.prevJoints = this.joints; }
     this.footsteps(w);
     this.updateChains(w);
     this.updateTrail();
     this.t++;
   }
 
+  /** Hanging on a wall he is turned to it, though he fights and leaps away from it (`facing`). */
+  get hanging() { return this.clinging && this.state === 'normal' && this.flourish <= 0 && !this.debugPose; }
+  get bodyFacing() { return this.hanging ? -this.facing : this.facing; }
+
   toWorld(v: Vec): Vec {
-    return { x: this.cx + v.x * this.facing * this.sx, y: this.y + this.h + v.y * this.sy };
+    return { x: this.cx + v.x * this.bodyFacing * this.sx, y: this.y + this.h + v.y * this.sy };
   }
 
   /** Drive the cape, ribbons, tail and crest from this frame's pose. */
@@ -407,9 +417,9 @@ export class Player implements Body {
 
   bodyFrame(time: number): BodyFrame {
     return {
-      feetX: this.cx, feetY: this.y + this.h, facing: this.facing, sx: this.sx, sy: this.sy,
+      feetX: this.cx, feetY: this.y + this.h, facing: this.bodyFacing, sx: this.sx, sy: this.sy,
       pose: this.pose, j: this.joints, vx: this.vx, vy: this.vy,
-      onGround: this.onGround, clinging: this.clinging, time, dt: DT,
+      onGround: this.onGround, clinging: this.hanging, lookBack: this.hanging && this.gripT > 9, time, dt: DT,
       groundY: this.onGround ? this.y + this.h : null,
       chakra: this.ready * 0.6 + Math.min(1, this.chakraFlash / 12) * 0.4 + (this.state === 'skill' ? 0.4 : 0),
     };
@@ -542,7 +552,7 @@ export class Player implements Body {
       const k = this.state === 'hurt' ? 0 : 0.7 * (1 - this.flourish / DEFLECT_FRAMES);
       target = { ...target, lift: lerp(target.lift, READY_LIFT, clamp(k, 0, 1)) };
     }
-    const was = this.under ?? this.pose, before = this.lastPose, turned = this.poseFacing !== this.facing;
+    const was = this.under ?? this.pose, before = this.lastPose, turned = this.poseFacing !== this.bodyFacing;
     const fresh = key !== this.poseKey || turned || (this.state === 'attack' && this.t === 0); // (the same cut twice is two cuts)
     if (fresh) {
       this.poseKey = key;
@@ -758,7 +768,8 @@ export class Player implements Body {
       this.vx *= 0.4;
       w.camera.addTrauma(0.08);
     }
-    w.particles.dust(this.cx, this.y + this.h, Math.round(3 + 6 * k));
+    // the painted puff (bigger the harder he lands), or grains of dust until the pictures load
+    if (!paintedDust(w.fx, this.cx, this.y + this.h, 18 + 20 * k)) w.particles.dust(this.cx, this.y + this.h, Math.round(3 + 6 * k));
     sfx.play('land', k);
   }
 
@@ -775,7 +786,7 @@ export class Player implements Body {
     this.airT = 0; this.airN++;
     this.landT = 0;
     this.squash(0.72, 1.3);
-    w.particles.dust(this.cx, this.y + this.h, 5);
+    if (!paintedDust(w.fx, this.cx, this.y + this.h, 20)) w.particles.dust(this.cx, this.y + this.h, 5);
     sfx.play('jump');
     sfx.play('cloth');
   }
@@ -816,7 +827,7 @@ export class Player implements Body {
     this.flipT = climb ? 0 : 24; this.flipLen = 24; this.flipDir = 1;
     this.airJumps = T.airJumps;
     this.airT = 99; this.airN++;
-    this.facing = -side;
+    this.facing = climb ? side : -side; // (going up it hand over hand, he stays turned to it)
     this.clinging = false;
     this.clingT = 0;
     // a wall-kick is always full strength: people tap jump mid-climb, and a cut kick feels limp
@@ -882,6 +893,13 @@ export class Player implements Body {
       const def = flask();
       if (this.hp >= T.maxHp) this.fizzle(w, 'Health full', false);
       else if (def) return this.trySkill(w, def);
+    }
+    const friend = input.buffered('up', 4) && this.onGround && this.state === 'normal' ? w.npcs.find((n) => n.near(this)) : undefined;
+    if (friend) {
+      input.consume('up');
+      if (w.lesson ? !w.canStop : w.hunted) { if (!w.lesson) this.fizzle(w, 'Not while they are after you', false); return false; }
+      w.startTalk(friend);
+      return false;
     }
     if (input.buffered('up', 4) && this.onGround && w.shrines.some((s) => s.near(this))) {
       input.consume('up');
@@ -1018,19 +1036,22 @@ export class Player implements Body {
     const wall = this.onGround ? 0 : wallSide(w.map, this, 2);
     const wantsCling = wall !== 0 && mx0 === wall && this.vy >= -30;
     if (wantsCling) {
+      const face = wall > 0 ? this.x + this.w : this.x;
       if (!this.clinging) {
         this.clinging = true;
+        this.gripT = 0;
         this.vx = 0;
         sfx.play('wallGrab');
-        w.particles.dust(wall > 0 ? this.x + this.w : this.x, this.cy, 3, -wall);
+        w.particles.dust(face, this.y + this.h - 6, 4, -wall); // knocked off the wall by the feet and by the hand
+        w.particles.dust(face, this.y, 2, -wall);
       }
       this.facing = -wall;
-      this.clingT++;
+      this.clingT++; this.gripT++;
       this.airTop = this.y; // a wall slide is not a fall
       if (input.held('down')) this.vy = approach(this.vy, T.wallSlideFastSpeed, 2400 * DT);
       else if (this.clingT < T.wallClingFrames) this.vy = approach(this.vy, 0, 3200 * DT);
       else this.vy = approach(this.vy, T.wallSlideSpeed, 900 * DT);
-      if (this.vy > 60 && w.frame % 5 === 0) w.particles.dust(wall > 0 ? this.x + this.w : this.x, this.y + 6, 1, -wall);
+      if (this.vy > 60 && w.frame % 4 === 0) w.particles.dust(face, w.frame % 8 === 0 ? this.y : this.y + this.h, 1, -wall); // skidding, hand and heel
       if (this.vy > 60 && w.frame % 7 === 0) sfx.play('scrape', Math.min(1, this.vy / T.wallSlideSpeed));
     } else {
       this.clinging = false;
@@ -1153,6 +1174,8 @@ export class Player implements Body {
   private stAttack(w: World) {
     const a = this.atk!;
     const t = this.t;
+    // let go once, and it is a cut: a press made during the swing asks for the next cut, not for a thrust
+    if (this.canThrust && a.name !== 'thrust' && !input.held('attack')) this.canThrust = false;
     // still holding the button as the cut is about to fall: wait, and then it is a thrust instead
     if (this.canThrust && this.onGround && t === a.startup - (a.name === 'thrust' ? 1 : 2)) {
       const held = input.held('attack');
@@ -1238,6 +1261,17 @@ export class Player implements Body {
   /** The line a thrust leaves in the air: a long needle, there and gone. */
   private thrustStreak(w: World) {
     const y = this.y + this.h - 25, d = this.facing;
+    if (fxReady()) { // the painted streak, shooting out past the point and thinning
+      const x0 = this.cx;
+      w.fx.push(new CustomFx(0.22, (ctx, k) => {
+        const e = 1 - (1 - k) * (1 - k);
+        ctx.globalAlpha = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
+        drawThrust(ctx, { x: x0 + d * (2 + 46 * e), y: y + 4 }, { x: x0 + d * (78 + 30 * e), y: y + 4 }, 15 * (1 - 0.45 * k));
+        ctx.globalAlpha = 1;
+      }));
+      if (!paintedDust(w.fx, this.cx - d * 10, this.y + this.h, 26, -d)) w.particles.dust(this.cx - d * 8, this.y + this.h, 4, -d);
+      return;
+    }
     w.fx.push(new CustomFx(0.2, (ctx, k) => {
       const x = this.cx + d * 8, L = 82 + 26 * k, h = 3.4 * (1 - k) * (1 - k);
       ctx.globalAlpha = 1 - k;
@@ -1951,7 +1985,7 @@ export class Player implements Body {
     if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) this.body.draw(ctx, frame, ix, iy, '#fff3e0');
 
     // posture bar over the head (grows from the centre; red as it nears a guard break)
-    if (this.posture > 1 && this.state !== 'dead') {
+    if (this.posture > 1 && this.state !== 'dead' && !this.barHidden) {
       const k = Math.min(1, this.posture / T.senPostureMax), bw = 26, y = this.y + iy - 14;
       ctx.save();
       ctx.globalAlpha = a * Math.min(1, this.posture / 8);
@@ -1999,16 +2033,23 @@ export class Player implements Body {
         ctx.closePath();
         ctx.fill();
       };
-      // a clean crescent of light: soft wide glow, then a bright core that thins toward the tail
       const heavy = this.atk?.heavy || this.state === 'skill';
-      ctx.globalAlpha = a * 0.35;
-      ctx.fillStyle = heavy ? '#ffd9a0' : '#fff4dc';
-      ribbon(1);
-      ctx.globalAlpha = a * 0.92;
-      ctx.fillStyle = heavy ? '#fff1d6' : '#fffaf0';
-      ribbon(0.55);
+      if (fxReady()) {
+        // the painted smear laid along the swing: the heavy cut, a rising cut, or the plain one
+        const name = this.atk?.name, kind: SmearKind = heavy || this.state === 'deathblow' ? 'smear3' : name === 'slash2' || name === 'up' ? 'smear2' : 'smear1';
+        ctx.globalAlpha = a * Math.min(1, pol[pol.length - 1].life * 1.4);
+        drawSmear(ctx, kind, piv, pol);
+      } else {
+        // a clean crescent of light: soft wide glow, then a bright core that thins toward the tail
+        ctx.globalAlpha = a * 0.35;
+        ctx.fillStyle = heavy ? '#ffd9a0' : '#fff4dc';
+        ribbon(1);
+        ctx.globalAlpha = a * 0.92;
+        ctx.fillStyle = heavy ? '#fff1d6' : '#fffaf0';
+        ribbon(0.55);
+      }
       ctx.globalAlpha = a;
-      if (this.atk?.heavy && this.state === 'attack') {
+      if (this.atk?.heavy && this.state === 'attack' && !fxReady()) { // (the painted heavy smear is its own drawing)
         ctx.strokeStyle = VERMILION;
         ctx.lineWidth = 1.5;
         ctx.beginPath();

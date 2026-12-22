@@ -13,13 +13,16 @@ export type SfxName =
   | 'swish' | 'swishHeavy' | 'hit' | 'heavyHit' | 'clang' | 'perfect' | 'block'
   | 'jump' | 'land' | 'dash' | 'wallGrab' | 'pogo'
   | 'wood' | 'split' | 'knife' | 'stick' | 'puff' | 'smoke' | 'cough' | 'fuse' | 'clay' | 'cork' | 'drink' | 'rest'
-  | 'roots' | 'lift' | 'frost' | 'shatter'
+  | 'roots' | 'lift' | 'frost' | 'shatter' | 'gust'
   | 'sign' | 'inhale' | 'fireBlow' | 'fireBoom'
   | 'ripple' | 'bolt' | 'boltBurst' | 'rising' | 'heal' | 'chakra' | 'fizzle'
   | 'hurt' | 'enemyDie' | 'windup' | 'redWarn' | 'warnThrust' | 'warnSweep' | 'alert' | 'shoot' | 'counter'
   | 'gate' | 'roar' | 'shrine' | 'death' | 'slam'
   // what a level gives back
-  | 'coin' | 'pran' | 'relic' | 'pot'
+  | 'voice' | 'coin' | 'pran' | 'relic' | 'pot'
+  // the small ones: a bat's cry, a thief's laugh, claws and wooden jaws, a scorpion, strings cut
+  | 'horn' | 'trumpet' | 'drum' | 'cheer' | 'arrows'
+  | 'squeak' | 'giggle' | 'clack' | 'hiss' | 'twang'
   // the werewolf
   | 'howl' | 'growl' | 'bite' | 'sandRake' | 'snarl' | 'thunder' | 'zap' | 'crackle'
   // posture duel
@@ -217,10 +220,13 @@ class Sfx {
     src.stop(t + attack + dur + 0.05);
   }
 
+  /** 1: here, by him. Less: someone else's noise, over there (battle/sides) */
+  far = 1;
   play(name: SfxName, intensity = 1) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const r = 0.92 + Math.random() * 0.16; // pitch variance so repeats don't fatigue
-    const k = intensity;
+    const k = intensity * this.far;
+    if (k < 0.02) return;
     switch (name) {
       case 'swish':
         this.sample('whoosh', 1.35, 0.32 * k, { fromOnset: true, lp: 5000, maxDur: 0.22 });
@@ -318,6 +324,11 @@ class Sfx {
         this.osc('sawtooth', 300, 60, 0.25, 0.12 * k);
         this.osc('sine', 90, 35, 0.3, 0.8 * k);
         break;
+      case 'voice': // someone muttering: a syllable's worth of throat, k = pitch
+        this.osc('sawtooth', 128 * k * r, 112 * k * r, 0.055, 0.045, 0, 0.008);
+        this.nz('bandpass', (620 + Math.random() * 700) * k, 480 * k, 5, 0.05, 0.1, 0, 0.008);
+        this.osc('triangle', 256 * k * r, 236 * k, 0.05, 0.07, 0, 0.008);
+        break;
       case 'jump':
         this.nz('bandpass', 900 * r, 1800, 1.5, 0.08, 0.12 * k);
         break;
@@ -382,6 +393,45 @@ class Sfx {
         this.nz('bandpass', 700, 260, 0.7, 1.3, 0.34 * k, 0.04, 0.14);
         this.nz('highpass', 3000, 1600, 0.6, 0.9, 0.09 * k, 0.05, 0.2);
         break;
+      case 'horn': // a long brass war horn, rising to its note
+        for (const [f, v] of [[116, 0.3], [174, 0.2], [233, 0.13], [349, 0.06]] as const) { this.osc('sawtooth', f * 0.84, f, 1.7, v * k, 0, 0.18); this.osc('triangle', f * 0.845, f * 1.004, 1.8, v * k, 0.02, 0.2); }
+        this.nz('bandpass', 500, 900, 1.2, 1.4, 0.07 * k, 0, 0.2);
+        break;
+      case 'trumpet': // an elephant: a torn brass scream, up and over, with a rumble under it
+        for (const [f, v] of [[310, 0.2], [466, 0.16], [628, 0.12], [940, 0.06]] as const) { this.osc('sawtooth', f * 0.7, f * 1.25 * r, 0.34, v * k, 0, 0.05); this.osc('sawtooth', f * 1.25, f * 0.8, 0.75, v * k, 0.3, 0.02); }
+        this.nz('bandpass', 1400, 2300, 1.4, 1.0, 0.24 * k, 0, 0.05); this.osc('sine', 62, 40, 1.1, 0.4 * k, 0, 0.05);
+        break;
+      case 'drum': // the great kettledrums
+        this.osc('sine', 104 * r, 46, 0.42, 0.75 * k, 0, 0.002);
+        this.osc('triangle', 190 * r, 80, 0.12, 0.2 * k, 0, 0.001);
+        this.nz('lowpass', 900, 120, 0.8, 0.12, 0.3 * k);
+        break;
+      case 'cheer': // many men at once
+        for (let i = 0; i < 9; i++) { const f = 150 + i * 23 + Math.random() * 30; this.osc('sawtooth', f, f * (1.25 + Math.random() * 0.2), 0.75 + Math.random() * 0.4, 0.035 * k, Math.random() * 0.16, 0.12); }
+        this.nz('bandpass', 700, 1150, 1.1, 1.0, 0.42 * k, 0, 0.16); this.nz('bandpass', 1500, 2100, 2, 0.8, 0.13 * k, 0.05, 0.2);
+        break;
+      case 'arrows': // a flight of them, coming down
+        this.nz('bandpass', 5200, 1500, 3, 0.75, 0.32 * k, 0, 0.3); this.osc('sine', 2300, 900, 0.7, 0.03 * k, 0.05, 0.3);
+        break;
+      case 'squeak':
+        for (const d of [0, 0.07, 0.12]) this.osc('triangle', 2900 * r - d * 3000, 4100 * r - d * 5000, 0.05, 0.09 * k, d, 0.003);
+        this.nz('bandpass', 5200, 3600, 4, 0.1, 0.06 * k);
+        break;
+      case 'giggle':
+        for (let i = 0; i < 5; i++) { const f = (620 + (i % 2) * 190 - i * 28) * r; this.osc('square', f, f * 1.35, 0.05, 0.045 * k, i * 0.075, 0.006); this.osc('sine', f, f * 1.35, 0.06, 0.12 * k, i * 0.075, 0.006); }
+        break;
+      case 'clack':
+        this.osc('triangle', 1150 * r, 620, 0.035, 0.3 * k, 0, 0.001);
+        this.nz('bandpass', 2300 * r, 1300, 2, 0.03, 0.4 * k, 0, 0.001);
+        break;
+      case 'hiss':
+        this.nz('highpass', 3600 * r, 5200, 0.8, 0.38, 0.13 * k, 0, 0.05);
+        this.nz('bandpass', 2100, 1500, 5, 0.3, 0.1 * k, 0.03, 0.05);
+        break;
+      case 'twang':
+        for (let i = 0; i < 4; i++) this.osc('triangle', (520 + i * 170) * r, (380 + i * 120) * r, 0.28, 0.13 * k, i * 0.018, 0.001);
+        this.nz('highpass', 3800, 2400, 1, 0.05, 0.3 * k, 0, 0.001);
+        break;
       case 'cough':
         for (const d of [0, 0.17]) { this.nz('bandpass', 620 * r, 340, 1.8, 0.1, 0.3 * k, d, 0.006); this.osc('sawtooth', 165 * r, 100, 0.08, 0.09 * k, d, 0.004); }
         break;
@@ -416,6 +466,13 @@ class Sfx {
         this.osc('triangle', 116, 349, 0.75, 0.16 * k, 0.03, 0.1);
         this.osc('sine', 523, 1046, 0.8, 0.05 * k, 0.1, 0.2);
         this.nz('bandpass', 300, 1500, 1.4, 0.6, 0.22 * k, 0, 0.15);
+        break;
+      case 'gust': // a door thrown open on a storm: a thump of air, the long rush of it, and a whistle over the top
+        this.osc('sine', 130, 38, 0.3, 0.75 * k);
+        this.nz('bandpass', 420 * r, 1700, 0.8, 0.22, 1.1 * k, 0, 0.02);
+        this.nz('bandpass', 1500 * r, 300, 0.7, 0.75, 0.75 * k, 0.12, 0.08);
+        this.nz('highpass', 3600, 1800, 0.6, 0.5, 0.14 * k, 0.05, 0.1);
+        this.nz('bandpass', 1900 * r, 1250, 14, 0.6, 0.35 * k, 0.1, 0.12);
         break;
       case 'frost':
         this.nz('highpass', 3200, 6500, 0.8, 0.5, 0.36 * k, 0, 0.03);

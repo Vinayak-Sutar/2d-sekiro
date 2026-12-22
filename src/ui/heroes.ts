@@ -1,6 +1,7 @@
 import { Gait } from '../character/gait';
 import { IDLE, Joints, Pose, pose, solve } from '../character/skeleton';
 import { BodyFrame, HeadWear, Look, Warrior, outfit } from '../character/warrior';
+import { wandererReady } from '../art/wanderer';
 
 /** The two who can be played, and the pictures of them used by the title screen and the HUD. */
 export const HEROES: { look: Look; name: string; line: string }[] = [
@@ -18,14 +19,25 @@ export const HEADS: { id: HeadWear; name: string }[] = [
   { id: 'turban', name: 'Turban' },
   { id: 'mask', name: 'Thief’s mask' },
   { id: 'hood', name: 'Hood' },
+  { id: 'cartoon', name: 'Cartoon (test)' }, // Veer only, for now
+  { id: 'wanderer', name: 'Wanderer (new art)' }, // Veer only, for now
 ];
+/** looks only Veer has */
+const VEER_ONLY: HeadWear[] = ['cartoon', 'wanderer'];
 const STORE_HEAD = 'ink-ember-head';
 try { outfit.head = HEADS.find((h) => h.id === localStorage.getItem(STORE_HEAD))?.id ?? 'turban'; } catch { /* private mode */ }
 export function setHead(h: HeadWear) {
   outfit.head = h;
   try { localStorage.setItem(STORE_HEAD, h); } catch { /* private mode */ }
 }
-export function cycleHead(step: 1 | -1) { setHead(HEADS[(HEADS.findIndex((h) => h.id === outfit.head) + step + HEADS.length) % HEADS.length].id); }
+/** The next thing worn; the cartoon is only drawn for Veer, so it is passed over for anyone else. */
+export function cycleHead(step: 1 | -1, look: Look = 'veer') {
+  let i = HEADS.findIndex((h) => h.id === outfit.head);
+  do i = (i + step + HEADS.length) % HEADS.length; while (look !== 'veer' && VEER_ONLY.includes(HEADS[i].id));
+  setHead(HEADS[i].id);
+}
+/** Called when the hero changes: someone with no cartoon drawing goes back to the turban. */
+export function fitHead(look: Look) { if (look !== 'veer' && VEER_ONLY.includes(outfit.head)) setHead('turban'); }
 export const headName = () => HEADS.find((h) => h.id === outfit.head)!.name;
 
 const DT = 1 / 60;
@@ -66,7 +78,8 @@ export class HeroFigure {
 const faces = new Map<string, HTMLCanvasElement>();
 /** A small round portrait's picture (square, drawn once for each thing worn). */
 export function portrait(look: Look): HTMLCanvasElement {
-  const key = `${look}:${outfit.head}`;
+  // (the Wanderer's portrait waits for its pictures, so the stand-in is not kept)
+  const ready = wandererReady(), key = `${look}:${outfit.head}:${ready}`;
   let cv = faces.get(key);
   if (cv) return cv;
   cv = document.createElement('canvas');
@@ -79,8 +92,12 @@ export function portrait(look: Look): HTMLCanvasElement {
   const w = new Warrior(0, 0, look);
   const f: BodyFrame = { feetX: 0, feetY: 0, facing: 1, sx: 1, sy: 1, pose: p, j, vx: 0, vy: 0, onGround: true, clinging: false, time: 0, dt: DT, groundY: null, chakra: 0.5 };
   for (let i = 0; i < 90; i++) { f.time += DT; w.update(f); }
-  const s = 7.4;
-  c.translate(62 - j.head.x * s, 68 - (j.head.y - 1.5) * s);
+  // the cartoon's head is bigger and sits higher: frame it a little wider
+  const toon = outfit.head === 'cartoon' && look === 'veer', wand = outfit.head === 'wanderer' && look === 'veer' && ready;
+  const s = toon ? 5.6 : wand ? 6.4 : 7.4;
+  if (toon) c.translate(70 - (j.head.x + 0.6) * s, 68 - (j.head.y - 3.5) * s);
+  else if (wand) c.translate(60 - j.head.x * s, 70 - (j.head.y - 0.6) * s);
+  else c.translate(62 - j.head.x * s, 68 - (j.head.y - 1.5) * s);
   c.scale(s, s);
   w.draw(c, f, 0, 0);
   faces.set(key, cv);

@@ -102,6 +102,36 @@ function drawPurse(ctx: CanvasRenderingContext2D, w: World, x: number, y: number
   ctx.restore();
 }
 
+/** A battle: how far along the field the line stands, and what there is to do. */
+function drawFront(ctx: CanvasRenderingContext2D, b: NonNullable<World['battle']>, viewW: number, viewH: number) {
+  if (b.scene) { // (a scene: nothing but how to pass it over)
+    if (b.scene.t > 20) { drawPromptLine(ctx, viewW - 58, viewH - 16, '{dash} Hold to skip', 8, '#e9dcc0'); if (b.scene.skip > 0) { ctx.fillStyle = '#c9a14a'; ctx.fillRect(viewW - 98, viewH - 9, 80 * b.scene.skip, 1.6); } }
+    return;
+  }
+  if (b.duel) return; // (his bar is at the bottom; there is nothing else to think of)
+  const { hero, marks } = b.line, W2 = 190, x0 = viewW / 2 - W2 / 2, y = 15;
+  ctx.save();
+  brushBar(ctx, x0 - 2, y - 2, W2 + 4, 4.4, 'rgba(22,18,15,0.8)');
+  brushBar(ctx, x0, y - 1, W2 * hero, 2.4, '#2f9d94');
+  for (const m of marks) {
+    const x = x0 + W2 * m.x, col = m.won ? '#2f9d94' : '#b3302a', s = m.now ? 1.25 : 1;
+    if (m.boss) { // a champion: a red seal on the line, struck through once he is down
+      const q = 4.4 * s;
+      ctx.beginPath(); ctx.moveTo(x, y - q - 1); ctx.lineTo(x + q, y); ctx.lineTo(x, y + q + 1); ctx.lineTo(x - q, y); ctx.closePath();
+      ctx.strokeStyle = '#16120f'; ctx.lineWidth = 2.4; ctx.stroke(); ctx.fillStyle = m.won ? '#4a4038' : '#d0392c'; ctx.fill();
+      ctx.strokeStyle = m.won ? '#2f9d94' : '#f0cf8a'; ctx.lineWidth = 0.9; ctx.stroke();
+      continue;
+    }
+    ctx.strokeStyle = '#16120f'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(x, y + 3); ctx.lineTo(x, y - 8 * s); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y - 9 * s); ctx.lineTo(x + 7 * s, y - 6.4 * s); ctx.lineTo(x, y - 3.6 * s); ctx.closePath(); ctx.lineWidth = 1.6; ctx.stroke(); ctx.fill();
+    ctx.strokeStyle = '#efe0bc'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x, y - 9 * s); ctx.stroke();
+  }
+  ctx.fillStyle = '#f3e7cc'; ctx.strokeStyle = '#16120f'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x0 + W2 * hero, y, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  const task = b.task;
+  if (task) { ctx.font = `italic 9px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(22,18,15,0.85)'; ctx.fillStyle = '#f0dfb8'; ctx.strokeText(task, viewW / 2, y + 16); ctx.fillText(task, viewW / 2, y + 16); }
+  ctx.restore();
+}
+
 export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, viewH: number) {
   const p = w.player;
 
@@ -148,7 +178,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
 
   drawPurse(ctx, w, bx, 46);
 
-  if (input.lastDevice !== 'touch') drawSkills(ctx, w, viewH - 30 - (w.hudBoss ? 34 : 0)); // (the touch buttons show their own)
+  if (input.lastDevice !== 'touch' && (!w.lesson || w.lesson.step1.count === 'spell')) drawSkills(ctx, w, viewH - 30 - (w.hudBoss ? 34 : 0)); // (the touch buttons show their own)
 
   // boss bar
   const b = w.hudBoss;
@@ -163,7 +193,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
     brushBar(ctx, x - 2, y - 2, W2 + 4, 9, '#16120f');
     brushBar(ctx, x, y, W2 * clamp(b.hp / b.maxHp, 0, 1), 5, b.phase === 2 ? '#d0482f' : b === w.boss ? '#5fae95' : '#c9a14a');
     // deathblow marks (lives) left of the name
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < b.lives; i++) {
       const mx = x + 6 + i * 10, my = y - 11;
       ctx.fillStyle = '#16120f';
       ctx.beginPath(); ctx.arc(mx, my, 3.6, 0, Math.PI * 2); ctx.fill();
@@ -178,6 +208,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, w: World, viewW: number, 
       brushBar(ctx, viewW / 2 - half, py, half * 2, 3, col);
     }
   }
+
+  if (w.battle && w.dev.waves) drawFront(ctx, w.battle, viewW, viewH);
 
   // area title card
   if (w.card && w.areaTitleT > 0 && w.areaTitleT < 220) {

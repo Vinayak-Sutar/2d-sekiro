@@ -43,6 +43,8 @@ export class Dummy extends Enemy {
     this.wobbleV -= this.facing * 0.25;
   }
 
+  /** It is set in the ground. */
+  windSwung(_w: World, dir: number, power: number) { this.wobbleV += dir * 0.4 * power; return true; }
   recoverState() { return 'idle'; }
 
   /** It never dies: a Deathblow just knocks it reeling and resets its stance. */

@@ -1,6 +1,7 @@
 import { TileMap, TILE, T_SOLID, T_ONEWAY, T_SPIKE, T_GATE } from '../physics/tilemap';
 import { hash2, hash3 } from '../core/rng';
 import { Vec } from '../core/math';
+import { drawFlames, glow } from './fire';
 
 const CHUNK = 16;
 
@@ -24,11 +25,15 @@ interface Chunk {
 export interface LampDecor { x: number; y: number; chain: number }
 /** a creeper hanging from stone or a branch */
 interface VineDecor { x: number; y: number; l: number; phase: number; leaves: number }
-export type Skin = 'temple' | 'jungle';
+/** a castle's chain, from a beam's end up to whatever it hangs from */
+interface ChainDecor { x: number; y0: number; y1: number }
+export type Skin = 'temple' | 'jungle' | 'castle' | 'field';
 
 const SKINS = {
   temple: { fill: '#1a1613', face: 'rgba(78,68,58,0.8)', rim: '#8a7a63', rimW: 1.6, side: 'rgba(90,80,66,0.7)', grass: '#2f4335', beam: '#3b2c22', grain: '#7b6249' },
   jungle: { fill: '#17201a', face: 'rgba(66,92,60,0.85)', rim: '#86a84f', rimW: 2, side: 'rgba(84,116,70,0.7)', grass: '#355f2f', beam: '#2a2016', grain: '#6b5434' },
+  castle: { fill: '#1c1519', face: 'rgba(112,84,72,0.42)', rim: '#d2a062', rimW: 1.8, side: 'rgba(160,120,82,0.6)', grass: '#6b4c3a', beam: '#3a2419', grain: '#8a5f3a' },
+  field: { fill: '#2a1716', face: 'rgba(150,84,52,0.34)', rim: '#d98a4a', rimW: 2, side: 'rgba(190,110,66,0.6)', grass: '#5e3a22', beam: '#4a2f1e', grain: '#a8744a' },
 };
 
 /** a leaf as a path: from (x, y), `len` long, `w` wide, pointing at angle a */
@@ -44,10 +49,12 @@ export class LevelRenderer {
   chunks: Chunk[] = [];
   lamps: LampDecor[] = [];
   private vines: VineDecor[] = [];
+  private chains: ChainDecor[] = [];
+  private cups: Vec[] = [];
   private gates: Vec[] = [];
   private time = 0;
 
-  constructor(private map: TileMap, private skin: Skin = 'temple') {
+  constructor(private map: TileMap, private skin: Skin = 'temple', private hide?: (tx: number, ty: number) => boolean) {
     for (let cy = 0; cy < Math.ceil(map.h / CHUNK); cy++) {
       for (let cx = 0; cx < Math.ceil(map.w / CHUNK); cx++) this.chunks.push(this.build(cx, cy));
     }
@@ -55,7 +62,7 @@ export class LevelRenderer {
 
   private isSolidT(tx: number, ty: number) {
     if (tx < 0 || ty < 0 || tx >= this.map.w || ty >= this.map.h) return true;
-    return this.map.get(tx, ty) === T_SOLID;
+    return this.map.get(tx, ty) === T_SOLID && !this.hide?.(tx, ty);
   }
 
   private build(cx: number, cy: number): Chunk {
@@ -69,6 +76,7 @@ export class LevelRenderer {
       for (let tx = cx * CHUNK; tx < Math.min(m.w, (cx + 1) * CHUNK); tx++) {
         const t = m.get(tx, ty);
         const x = tx * TILE, y = ty * TILE;
+        if (this.hide?.(tx, ty)) continue;
         if (t === T_SOLID) this.buildSolid(c, tx, ty, x, y);
         else if (t === T_ONEWAY) this.buildBeam(c, tx, ty, x, y);
         else if (t === T_SPIKE) this.buildSpike(c, tx, ty, x, y);
@@ -78,7 +86,76 @@ export class LevelRenderer {
     return c;
   }
 
+  /** Castle: dressed blocks laid in courses, a lip along the top, a row of small brackets under a ceiling. */
+  private buildMasonry(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    c.fill.rect(x - 0.5, y - 0.5, TILE + 1, TILE + 1);
+    const up = !this.isSolidT(tx, ty - 1), down = !this.isSolidT(tx, ty + 1), left = !this.isSolidT(tx - 1, ty), right = !this.isSolidT(tx + 1, ty);
+    let near = up || down || left || right;
+    for (let j = -2; j <= 2 && !near; j++) for (let i = -2; i <= 2 && !near; i++) near = !this.isSolidT(tx + i, ty + j);
+    if (near) for (const [k, off] of [[0, 0], [1, 16]]) {
+      const cy = y + k * 16;
+      if (!(k === 0 && up)) { c.face.moveTo(x, cy); c.face.lineTo(x + TILE, cy); }
+      if ((tx + k) % 2 === 0) { c.face.moveTo(x + off, cy); c.face.lineTo(x + off, cy + 16); }
+      if (hash3(tx, ty, k) < 0.16) { const sx = x + 6 + hash3(tx, ty, k + 4) * 16; c.face.moveTo(sx, cy + 2); c.face.lineTo(sx + 4, cy + 7); c.face.lineTo(sx + 1, cy + 12); } // a crack
+    }
+    if (up) {
+      const a = left ? 2.5 : 0, b = right ? 2.5 : 0; // the lip stands out past a free end
+      c.fill.rect(x - a, y - 0.5, TILE + a + b, 5.5);
+      c.rim.moveTo(x - a, y + 0.6); c.rim.lineTo(x + TILE + b, y + 0.6);
+      c.face.moveTo(x - a, y + 5); c.face.lineTo(x + TILE + b, y + 5);
+    }
+    if (down) for (let i = 0; i < 4; i++) c.grass.rect(x + 1.5 + i * 8, y + TILE - 0.5, 5, 3.6);
+    if (left) { c.sideRim.moveTo(x, y + (up ? 6 : 0)); c.sideRim.lineTo(x, y + TILE); }
+    if (right) { c.sideRim.moveTo(x + TILE, y + (up ? 6 : 0)); c.sideRim.lineTo(x + TILE, y + TILE); }
+  }
+
+  /** Castle: a one-way tile is a length of heavy timber, iron at its ends, let into the wall or hung on chains, a brass lamp under it. */
+  private buildTimber(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    const m = this.map, l = m.get(tx - 1, ty) !== T_ONEWAY, r = m.get(tx + 1, ty) !== T_ONEWAY;
+    c.beams.rect(x - 0.5, y - 0.4, TILE + 1, 8.4);
+    c.beamGrain.moveTo(x, y + 0.6); c.beamGrain.lineTo(x + TILE, y + 0.6);
+    c.beamGrain.moveTo(x + 3 + hash2(tx, 5) * 8, y + 4.6); c.beamGrain.lineTo(x + TILE - 4 - hash2(tx, 6) * 8, y + 4.2 + hash2(tx, 7));
+    for (const [end, s] of [[l, -1], [r, 1]] as [boolean, number][]) {
+      if (!end) continue;
+      const ex = s < 0 ? x : x + TILE;
+      if (this.isSolidT(tx + s, ty)) { // a strut down to the wall it is let into
+        c.beams.moveTo(ex, y + 24); c.beams.lineTo(ex, y + 17); c.beams.lineTo(ex - s * 17, y + 7); c.beams.lineTo(ex - s * 24, y + 7); c.beams.closePath();
+        continue;
+      }
+      c.spikes.rect(ex - s * 7 - 2, y - 1, 4, 10); c.spikes.rect(ex - 1.6, y - 1, 3.2, 10);
+      let k = ty - 1; while (k > 0 && m.get(tx, k) !== T_SOLID && m.get(tx, k) !== T_ONEWAY) k--;
+      this.chains.push({ x: ex - s * 7, y0: k * TILE + (m.get(tx, k) === T_SOLID ? TILE : 8), y1: y });
+    }
+    if (l) { // one lamp under a short beam, one every four tiles under a long one
+      let n = 1; while (m.get(tx + n, ty) === T_ONEWAY) n++;
+      for (let i = 0, k = Math.max(1, Math.round(n / 4)); i < k; i++) this.cups.push({ x: x + ((i + 0.5) / k) * n * TILE, y: y + 8 });
+    }
+  }
+
+  private drawChains(ctx: CanvasRenderingContext2D, X: number, Y: number, W: number, H: number) {
+    for (const c of this.chains) {
+      if (c.x < X - 6 || c.x > X + W + 6 || c.y0 > Y + H || c.y1 < Y) continue;
+      const a = Math.max(c.y0, c.y0 + Math.floor((Y - c.y0) / 9) * 9), b = Math.min(c.y1, Y + H + 9);
+      ctx.beginPath();
+      for (let y = a, i = Math.round((a - c.y0) / 9); y < b; y += 9, i++) { if (i % 2) { ctx.moveTo(c.x, y); ctx.lineTo(c.x, Math.min(y + 9, c.y1)); } else { ctx.moveTo(c.x + 2, y + 4.5); ctx.ellipse(c.x, y + 4.5, 2, 5, 0, 0, Math.PI * 2); } }
+      ctx.strokeStyle = '#120d10'; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = '#8b7355'; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  }
+  private drawCups(ctx: CanvasRenderingContext2D, X: number, Y: number, W: number, H: number) {
+    for (const p of this.cups) {
+      if (p.x < X - 60 || p.x > X + W + 60 || p.y < Y - 80 || p.y > Y + H + 60) continue;
+      const sw = Math.sin(this.time * 1.1 + p.x) * 1.4, x = p.x + sw, y = p.y + 15;
+      ctx.strokeStyle = '#120d10'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(x - 7, y); ctx.moveTo(p.x, p.y); ctx.lineTo(x + 7, y); ctx.stroke();
+      glow(ctx, x, y - 2, 46 + Math.sin(this.time * 8 + p.x) * 3, '255,176,92', 0.45);
+      drawFlames(ctx, x, y, 5, 8, this.time, p.x, 1);
+      ctx.beginPath(); ctx.moveTo(x - 8.5, y - 0.5); ctx.lineTo(x + 8.5, y - 0.5); ctx.quadraticCurveTo(x + 6, y + 6.5, x, y + 7); ctx.quadraticCurveTo(x - 6, y + 6.5, x - 8.5, y - 0.5); ctx.closePath();
+      ctx.fillStyle = '#c08a35'; ctx.fill(); ctx.strokeStyle = '#1c110a'; ctx.lineWidth = 1.3; ctx.stroke();
+      ctx.fillStyle = '#ffdf95'; ctx.fillRect(x - 6.5, y + 0.6, 9, 1.1);
+    }
+  }
+
   private buildSolid(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    if (this.skin === 'castle') { this.buildMasonry(c, tx, ty, x, y); return; }
     c.fill.rect(x - 0.5, y - 0.5, TILE + 1, TILE + 1);
     const up = !this.isSolidT(tx, ty - 1) && this.map.get(tx, ty - 1) !== T_SPIKE;
     const down = !this.isSolidT(tx, ty + 1);
@@ -112,7 +189,7 @@ export class LevelRenderer {
         c.grass.closePath();
       }
       if (this.skin === 'jungle' && hash2(tx * 5, ty * 3) < 0.45) this.fernTuft(c, tx, ty, x, y);
-      if (hash2(tx * 3, ty * 7) < 0.12) c.lilies.push({ x: x + hash2(tx, 77) * TILE, y: y - 6 - hash2(tx, 78) * 4 });
+      if (this.skin !== 'field' && hash2(tx * 3, ty * 7) < 0.12) c.lilies.push({ x: x + hash2(tx, 77) * TILE, y: y - 6 - hash2(tx, 78) * 4 });
       // decorative hanging lamps are placed under ceilings instead (see below)
     }
     if (down) {
@@ -175,6 +252,7 @@ export class LevelRenderer {
 
   private buildBeam(c: Chunk, tx: number, ty: number, x: number, y: number) {
     if (this.skin === 'jungle') { this.buildBranch(c, tx, ty, x, y); return; }
+    if (this.skin === 'castle') { this.buildTimber(c, tx, ty, x, y); return; }
     c.beams.rect(x - 1, y + 1, TILE + 2, 6);
     c.beamGrain.moveTo(x + 2, y + 4);
     c.beamGrain.lineTo(x + TILE - 3, y + 4 + (hash2(tx, 3) - 0.5));
@@ -287,6 +365,7 @@ export class LevelRenderer {
 
     const k = SKINS[this.skin];
     if (this.skin === 'jungle') this.drawVines(ctx, viewX, viewY, viewW, viewH);
+    if (this.skin === 'castle') this.drawChains(ctx, viewX, viewY, viewW, viewH);
     ctx.lineCap = 'round';
     for (const c of visible) {
       ctx.fillStyle = k.fill;
@@ -312,11 +391,12 @@ export class LevelRenderer {
       ctx.fill(c.leaves);
       ctx.fillStyle = '#6f9a45';
       ctx.fill(c.leavesLit);
-      ctx.fillStyle = '#211813';
+      ctx.fillStyle = this.skin === 'castle' ? '#3d4450' : '#211813';
       ctx.fill(c.spikes);
-      ctx.fillStyle = '#e8d6b0';
+      ctx.fillStyle = this.skin === 'castle' ? '#dfe6ee' : '#e8d6b0';
       ctx.fill(c.spikeTips);
     }
+    if (this.skin === 'castle') this.drawCups(ctx, viewX, viewY, viewW, viewH);
   }
 
   drawGates(ctx: CanvasRenderingContext2D, locked: boolean, t: number) {

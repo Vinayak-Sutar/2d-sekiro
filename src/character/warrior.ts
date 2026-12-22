@@ -1,3 +1,5 @@
+import { drawTalwar, drawVeer } from '../art/veer';
+import { WFace, drawWanderer, onBone, wandererReady } from '../art/wanderer';
 import { drawSign } from './mudra';
 import { Vec, clamp, lerp, vadd, vmul, vrot, vsub } from '../core/math';
 import { DIM } from './skeleton';
@@ -21,7 +23,13 @@ import { Air, Ribbon } from './cloth';
 export type Look = 'veer' | 'ira';
 
 /** What is worn on the head. One choice, shared by both heroes and by everything that draws them. */
-export type HeadWear = 'turban' | 'mask' | 'hood';
+/**
+ * 'cartoon' is the prototype cutout Veer (src/art/veer.ts), 'wanderer' Veer in painted cutout parts (src/art/wanderer.ts).
+ * Both are Veer's alone: on anyone else (or while the Wanderer's pictures load) they are worn as the turban or the hood.
+ */
+export type HeadWear = 'turban' | 'mask' | 'hood' | 'cartoon' | 'wanderer';
+/** the drawn headwear that stands for one of the cutout looks */
+const worn = (): 'turban' | 'mask' | 'hood' => (outfit.head === 'cartoon' ? 'turban' : outfit.head === 'wanderer' ? 'hood' : outfit.head);
 export const outfit: { head: HeadWear } = { head: 'turban' };
 
 interface Palette {
@@ -90,6 +98,8 @@ export interface BodyFrame {
   pose: Pose; j: Joints;
   vx: number; vy: number;
   onGround: boolean; clinging: boolean;
+  /** the head is turned to look behind him */
+  lookBack?: boolean;
   time: number; dt: number;
   groundY: number | null;
   /** 0..1: how brightly the chakra mark burns */
@@ -423,9 +433,12 @@ function blade(c: CanvasRenderingContext2D, j: Joints, roll: number) {
 }
 /** The scabbard hangs from the far hip, mouth to the front, and tips with the hips. Its mouth, and the way it points. */
 export function scabbardAt(j: Joints): { mouth: Vec; d: Vec } {
-  const mouth = P(j.hip, j.fLow, 3.3, j.uLow, 2.2), A = 0.5;
+  // The Wanderer's sword hangs from the belt as a worn sword does, low and swinging with the far leg's stride;
+  // the others wear it high and level behind, ready to draw.
+  const hangs = outfit.head === 'wanderer' && j.rot === 0;
+  const mouth = P(j.hip, j.fLow, 3.3, j.uLow, 2.2), A = j.wall ? 1.2 : hangs ? clamp(0.95 - 0.022 * (j.knB.x - j.hip.x), 0.6, 1.2) : 0.5;
   const d = norm(vadd(vmul(j.fLow, -Math.cos(A)), vmul(j.uLow, -Math.sin(A))));
-  if (j.rot === 0) {
+  if (j.rot === 0 && !j.wall) {
     const most = clamp((-1.8 - mouth.y) / (DIM.BLADE + 2), -0.9, 0.9); // low on his knees, its end rides on the ground
     if (d.y > most) { d.y = most; d.x = -Math.sqrt(1 - most * most); }
   }
@@ -562,7 +575,12 @@ export class Warrior {
     };
     const yaw = f.pose.yaw;
     const root = P(j.neck, j.fUp, -2.6, j.uUp, 0.2);
-    this.cape.rib.update(this.toWorld(f, root), air, dt);
+    // the Wanderer's cloak is heavy wool, not a scarf: it hangs, swings and trails low instead of flying like a flag
+    const wool = outfit.head === 'wanderer' && this.look === 'veer', rib = this.cape.rib;
+    rib.gravity = wool ? 2100 : 520; rib.drag = wool ? 6.4 : 4.4; rib.flutterAmp = wool ? 60 : 105; // (heavier than his own fall, or it floats up off him)
+    // falling, the weight keeps it from standing on end: most of the draught pushes it back, not up
+    const capeAir = wool ? { ...air, windY: air.windY + this.draught * 0.4, windX: air.windX - f.facing * this.draught * 0.25 } : air;
+    this.cape.rib.update(this.toWorld(f, root), capeAir, dt);
     this.drapeOverBack(f, this.cape.rib, 1.2);
     this.tails[0].rib.update(this.toWorld(f, P(j.hip, j.fLow, 1.0, j.uLow, 2.0)), air, dt);
     this.tails[1].rib.update(this.toWorld(f, P(j.hip, j.fLow, -2.4, j.uLow, 2.0)), air, dt);
@@ -578,6 +596,34 @@ export class Warrior {
   /** Draw at the interpolated position (ix, iy = render offset from the sim position). */
   /** In a deathblow, while the blade is inside a foe: it is drawn on its own, under him, and left out of the body. */
   hideBlade = false;
+  private lastFacing = 0;
+  /** Veer in the Wanderer's painted parts (once they have loaded) */
+  private wanderer() { return outfit.head === 'wanderer' && this.look === 'veer' && wandererReady(); }
+  private smearUntil = -1;
+  /** The cloak's cloth chain in his own frame, rounded off (two passes of corner cutting) so the cloak bends smoothly. */
+  private capeChain(f: BodyFrame): Vec[] {
+    let pts = this.cape.rib.pts.map((p) => ({ x: ((p.x - f.feetX) * f.facing) / f.sx, y: (p.y - f.feetY) / f.sy }));
+    for (let it = 0; it < 2; it++) {
+      const out: Vec[] = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        if (i > 0) out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+        out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+      }
+      out.push(pts[pts.length - 1]);
+      pts = out;
+    }
+    // a wave running down the cloth, from the shoulders to the hem: barely a stir standing, a ripple running
+    const spd = Math.min(1, Math.hypot(f.vx, f.vy) / 220), len: number[] = [0];
+    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    const total = len[len.length - 1] || 1;
+    return pts.map((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], tl = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const s = len[i] / total, amp = (0.18 + 0.75 * spd) * Math.pow(s, 1.4);
+      const w = Math.sin(f.time * (5 + 6 * spd) - len[i] * 0.42) + 0.35 * Math.sin(f.time * 13.1 - len[i] * 0.9);
+      return { x: p.x - ((b.y - a.y) / tl) * amp * w, y: p.y + ((b.x - a.x) / tl) * amp * w };
+    });
+  }
   /** How much blood is on the blade (0..1): a kill wets it, the shake-off throws most of it away. */
   bloody = 0;
 
@@ -600,13 +646,14 @@ export class Warrior {
     ctx.save();
     ctx.translate(f.feetX + ix, f.feetY + iy);
     ctx.scale(f.facing * f.sx, f.sy);
-    blade(ctx, f.j, f.pose.edge);
-    this.stainBlade(ctx, f.j, f.pose.edge);
+    if (outfit.head === 'cartoon' && this.look === 'veer') drawTalwar(ctx, f.j, f.pose.edge);
+    else if (this.wanderer()) onBone(ctx, 'talwar', f.j.haF, f.j.swordTip, {}, 1, f.pose.edge < 0);
+    else { blade(ctx, f.j, f.pose.edge); this.stainBlade(ctx, f.j, f.pose.edge); }
     ctx.restore();
   }
 
   draw(ctx: CanvasRenderingContext2D, f: BodyFrame, ix: number, iy: number, flash: string | null = null) {
-    const { j, pose } = f, look = this.look, p = LOOKS[look], wear = outfit.head;
+    const { j, pose } = f, look = this.look, p = LOOKS[look], wear = worn();
     const fx = f.feetX + ix, fy = f.feetY + iy;
     const local = (c: CanvasRenderingContext2D, fn: () => void) => {
       c.save();
@@ -615,6 +662,26 @@ export class Warrior {
       fn();
       c.restore();
     };
+    // a turn gets one smear drawing of the head, held for a few frames (on the first draw after the facing flips)
+    if (!flash) { const looks = f.lookBack && this.wanderer() ? -f.facing : f.facing; if (this.lastFacing !== 0 && looks !== this.lastFacing) this.smearUntil = f.time + 0.06; this.lastFacing = looks; }
+    // the Wanderer: painted parts on the same bones
+    if (this.wanderer()) {
+      const smear = f.time < this.smearUntil, blink = (f.time % 3.9) < 0.11;
+      const face: WFace = smear ? 'smear' : pose.eye === 1 ? 'fierce' : pose.eye === 2 ? 'ko' : pose.eye === 3 ? 'hurt' : blink ? 'blink' : 'neutral';
+      const held = j.blade ?? 'hand', sword = held === 'hand' && this.hideBlade ? 'none' : held;
+      local(ctx, () => drawWanderer(ctx, j, {
+        face, sword, edge: pose.edge, two: !!pose.two, flash, t: f.time, vx: f.vx * f.facing, vy: f.vy,
+        scab: scabbardAt(j), bladeAt: { base: j.swordBase, tip: j.swordTip }, cape: this.capeChain(f), sign: j.sign, air: !f.onGround && !f.clinging, wall: f.clinging, lookBack: f.lookBack,
+      }));
+      if (lookConfig.showBones) local(ctx, () => this.drawBones(ctx, j));
+      return;
+    }
+    // the prototype cartoon hero: drawn parts on the same bones
+    if (outfit.head === 'cartoon' && look === 'veer') {
+      const face = f.time < this.smearUntil ? 'smear' : pose.eye === 1 ? 'fierce' : pose.eye >= 2 ? 'hurt' : 'side';
+      local(ctx, () => drawVeer(ctx, j, { t: f.time, edge: pose.edge, face, sword: (j.blade ?? 'hand') === 'hand' && !this.hideBlade, flash, chakra: f.chakra ?? 0 }));
+      return;
+    }
     const bx = fx - 70, by = fy - 80, bw = 140, bh = 94;
     const rimW = lookConfig.rimWidth;
     const bounce = lookConfig.bounce && !flash ? 'rgba(70,86,120,0.22)' : null;
@@ -897,7 +964,7 @@ export class Warrior {
 
   /** Windings of the turban, folds of the mask or hood, and the chakra mark. */
   private drawHeadDetail(ctx: CanvasRenderingContext2D, j: Joints, yaw: number, chakra: number) {
-    const p = LOOKS[this.look], wear = outfit.head, { neck, chest, fUp, uUp } = j, w = 0.35 + 0.65 * p.build;
+    const p = LOOKS[this.look], wear = worn(), { neck, chest, fUp, uUp } = j, w = 0.35 + 0.65 * p.build;
     const fold = (pts: [number, number, number, number][], col: string, wd: number) => line(ctx, shapeOf(pts, yaw), col, wd);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (wear === 'hood') {

@@ -12,7 +12,7 @@ import { fillWith, line } from './warrior';
  *   palms: pressed together, in greeting       lotus: heels together, the fingers opened like petals
  *   heat:  fingers laced, one thumb upright     flame: thumbs and first fingers frame a window, with a fire in it
  *   bowl:  both palms turned up and cupped      knot:  fingers laced, two pointing down into the earth
- *   ward:  both palms held out
+ *   ward:  both palms held out                  vayu:  the first finger folded under the thumb, the rest straight
  */
 export function drawSign(c: CanvasRenderingContext2D, j: Joints, s: NonNullable<Joints['sign']>, near: string, far: string, shade: string, time: number) {
   const m: Vec = { x: (j.haF.x + j.haB.x) / 2 + 0.2, y: (j.haF.y + j.haB.y) / 2 };
@@ -50,6 +50,14 @@ export function drawSign(c: CanvasRenderingContext2D, j: Joints, s: NonNullable<
     bone(far, 1.0, 1.6, 1.5, -0.4, 1.35);
     for (const y of [-2.2, -1.6, -0.6]) bone(near, 0.6, 1.8, 1.3 + (y + 2.2) * 0.6, y, 0.7, 0.52);
     bone(near, 0.0, 3.6, 0.6, 1.7, 1.45);
+  } else if (s.id === 'vayu') {
+    bone(far, 2.4, 2.3, 2.3, 0.4, 1.5);
+    for (const [x, y, w] of [[4.6, -4.6, 0.62], [3.7, -5.9, 0.66], [2.5, -6.4, 0.66]]) bone(far, 2.6 + (x - 2.5) * 0.4, -0.2, x, y, w + 0.12, 0.5);
+    bone(far, 1.5, -0.6, 0.9, -2.2, 0.62, 0.55); bone(far, 0.9, -2.2, 1.6, -0.9, 0.55); // folded down
+    bone(near, -2.2, 2.5, -2.1, 0.5, 1.6);
+    for (const [x, y, w] of [[-4.7, -4.5, 0.66], [-3.7, -5.9, 0.7], [-2.4, -6.5, 0.7]]) { bone(near, -2.3 + (x + 2.4) * 0.4, -0.1, x, y, w + 0.12, 0.52); }
+    bone(near, -1.1, -0.5, -0.4, -2.3, 0.66, 0.58); bone(near, -0.4, -2.3, -1.2, -0.7, 0.58);
+    bone(near, -1.7, 1.3, -0.4, -0.6, 0.74, 0.6); crease(-1.4, 0.7, -0.6, -0.4); // the thumb over it
   } else if (s.id === 'flame') {
     drawFlames(c, 0.2, 0.6, 2.8, 5.2, time, 1, 0.55 + 0.45 * s.glow);
     bone(far, 2.9, 0.7, 2.7, -0.4, 1.35); bone(far, 2.8, -0.4, 0.5, -5.0, 0.8, 0.6); bone(far, 2.7, 1.1, 0.5, 1.4, 0.72, 0.6);

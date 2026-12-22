@@ -3,6 +3,7 @@ import { clamp, easeInOut, easeOutCubic, lerp } from '../core/math';
 import { IDLE, Key, Pose, mixPose, pose, track } from './monkeyRig';
 import { ATTACKS, DRIVE, attackPose } from './combat';
 import { READY_HIP, READY_LIFT } from '../character/gait';
+import { DIM, legIK } from '../character/skeleton';
 import type { Player } from './player';
 import { drawing } from '../enemies/keyed';
 
@@ -18,17 +19,17 @@ const snap = (t: number, fps: number, raw: boolean) => (raw || fps >= 60 ? t : M
 const smooth = (t: number) => { const u = clamp(t, 0, 1); return u * u * (3 - 2 * u); };
 
 // ── airborne
-/** take-off: a kalari leap. The front knee drives high, the push-off leg stretches long behind, the free arm reaches up for height */
+/** take-off: a kalari leap. The front knee drives to the chest, the push-off leg stretches long behind, the free arm thrown up for height */
 export const JUMP = pose({
-  ground: false, lean: 0.1, chest: -0.08, head: 0.0,
-  legF: 1.15, kneeF: 1.3, footF: 0.5, legB: -0.5, kneeB: 0.12, footB: 1.1,
-  armF: -0.75, elbF: 0.3, sword: 2.55, armB: 1.75, elbB: 0.45, twist: -0.8, pelv: 0.9,
+  ground: false, lean: 0.08, chest: -0.16, head: 0.1,
+  legF: 1.5, kneeF: 1.75, footF: 0.5, legB: -0.62, kneeB: 0.1, footB: 1.1,
+  armF: -0.55, elbF: 0.2, sword: 2.45, armB: 2.2, elbB: 0.45, twist: -0.8, pelv: 0.95,
 });
-/** apex: hanging in a long split, front leg reaching, back heel folded up, chest open, the blade level behind */
+/** apex: gathered over the top like a cat, both knees up, the free arm folded in to the chest, the blade level behind */
 export const APEX = pose({
-  ground: false, lean: 0.16, chest: -0.02, head: -0.06,
-  legF: 1.1, kneeF: 0.75, footF: 0.5, legB: -0.6, kneeB: 0.9, footB: 0.9,
-  armF: -0.95, elbF: 0.35, sword: 2.95, armB: 1.15, elbB: 0.5, twist: -0.7, pelv: 0.8,
+  ground: false, lean: 0.4, chest: 0.2, head: -0.3,
+  legF: 1.55, kneeF: 1.95, footF: 0.5, legB: 0.35, kneeB: 1.75, footB: 0.9,
+  armF: -1.0, elbF: 0.5, sword: 2.95, armB: 0.75, elbB: 1.65, twist: -0.6, pelv: 0.8,
 });
 /** the middle of a somersault: folded tight round the knees, the blade held in along the back */
 export const TUCKED = pose({
@@ -36,49 +37,49 @@ export const TUCKED = pose({
   legF: 1.65, kneeF: 1.9, footF: 0.4, legB: 1.3, kneeB: 1.8, footB: 0.5,
   armF: -0.5, elbF: 0.6, sword: 2.85, armB: 0.9, elbB: 1.1, twist: -0.2, pelv: 0.4,
 });
-/** falling: one leg reaching for the ground, the other still folded, arms spread low for balance, blade lifting behind */
+/** falling: opened out again, one leg long under him and the other trailing, both arms carried up by the air, the blade high behind */
 export const FALL = pose({
-  ground: false, lean: 0.06, chest: 0.02, head: 0.1,
-  legF: 0.45, kneeF: 0.4, footF: 0.3, legB: -0.1, kneeB: 0.75, footB: 0.7,
-  armF: -1.15, elbF: 0.3, sword: 3.15, armB: 1.35, elbB: 0.3, twist: -0.7, pelv: 0.6,
+  ground: false, lean: 0.16, chest: -0.04, head: 0.06,
+  legF: 0.62, kneeF: 0.42, footF: 0.35, legB: -0.38, kneeB: 0.95, footB: 0.8,
+  armF: -1.4, elbF: 0.35, sword: 3.4, armB: 1.55, elbB: 0.5, twist: -0.75, pelv: 0.75,
 });
-// The same leap from a standstill: straight up, the legs kept under him.
+// The same leap from a standstill: straight up, one knee raised, the other leg long down to the toes.
 const RISE_UP = pose({
-  ground: false, lean: 0.02, chest: -0.08, head: -0.02,
-  legF: 0.35, kneeF: 0.55, footF: 0.9, legB: -0.12, kneeB: 0.18, footB: 1.1,
-  armF: -0.55, elbF: 0.3, sword: 2.5, armB: 1.5, elbB: 0.5, twist: -0.7, pelv: 0.5,
+  ground: false, lean: -0.02, chest: -0.16, head: 0.14,
+  legF: 1.15, kneeF: 1.7, footF: 0.6, legB: -0.1, kneeB: 0.06, footB: 1.2,
+  armF: -0.45, elbF: 0.2, sword: 2.4, armB: 2.3, elbB: 0.4, twist: -0.7, pelv: 0.6,
 });
 const HANG_UP = pose({
-  ground: false, lean: 0.08, chest: 0.0, head: 0.0,
-  legF: 0.6, kneeF: 0.9, footF: 0.6, legB: 0.05, kneeB: 0.65, footB: 0.8,
-  armF: -0.85, elbF: 0.35, sword: 2.85, armB: 0.95, elbB: 0.6, twist: -0.7, pelv: 0.5,
+  ground: false, lean: 0.28, chest: 0.18, head: -0.18,
+  legF: 1.35, kneeF: 1.95, footF: 0.5, legB: 0.62, kneeB: 1.7, footB: 0.8,
+  armF: -0.95, elbF: 0.5, sword: 2.85, armB: 0.7, elbB: 1.6, twist: -0.6, pelv: 0.5,
 });
 const DROP_DOWN = pose({
-  ground: false, lean: 0.05, chest: 0.02, head: 0.12,
-  legF: 0.35, kneeF: 0.55, footF: 0.4, legB: -0.15, kneeB: 0.6, footB: 0.6,
-  armF: -1.1, elbF: 0.3, sword: 3.1, armB: 1.3, elbB: 0.35, twist: -0.7, pelv: 0.5,
+  ground: false, lean: 0.08, chest: -0.04, head: 0.14,
+  legF: 0.62, kneeF: 0.85, footF: 0.5, legB: -0.12, kneeB: 0.42, footB: 0.8,
+  armF: -1.45, elbF: 0.35, sword: 3.35, armB: 1.6, elbB: 0.5, twist: -0.7, pelv: 0.5,
 });
 /** the first frames off the ground: the push still running through the leg, down to the toes */
 const PUSH = pose({
-  ground: false, lean: 0.28, chest: 0.0, head: -0.06,
-  legF: 0.95, kneeF: 1.2, footF: 0.4, legB: -0.8, kneeB: 0.05, footB: 1.2,
-  armF: -0.4, elbF: 0.25, sword: 2.6, armB: 0.6, elbB: 0.6, twist: -0.6, pelv: 0.9,
+  ground: false, lean: 0.3, chest: -0.04, head: -0.06,
+  legF: 1.25, kneeF: 1.5, footF: 0.4, legB: -0.85, kneeB: 0.03, footB: 1.2,
+  armF: -0.4, elbF: 0.2, sword: 2.5, armB: 1.3, elbB: 0.8, twist: -0.6, pelv: 0.95,
 });
 const PUSH_UP = pose({
-  ground: false, lean: 0.1, chest: 0.0, head: -0.04,
-  legF: 0.08, kneeF: 0.06, footF: 1.2, legB: -0.1, kneeB: 0.05, footB: 1.2,
-  armF: -0.35, elbF: 0.25, sword: 2.6, armB: 0.5, elbB: 0.6, twist: -0.6, pelv: 0.4,
+  ground: false, lean: 0.06, chest: -0.08, head: 0.06,
+  legF: 0.45, kneeF: 0.7, footF: 1.0, legB: -0.12, kneeB: 0.03, footB: 1.2,
+  armF: -0.3, elbF: 0.2, sword: 2.5, armB: 1.5, elbB: 0.8, twist: -0.6, pelv: 0.5,
 });
 /** the last frames before the ground: he sees it coming and reaches for it, running or straight down */
 const REACH = pose({
-  ground: false, lean: 0.14, chest: 0.06, head: 0.02,
-  legF: 0.7, kneeF: 0.3, footF: 0.05, legB: -0.25, kneeB: 0.6, footB: 0.7,
-  armF: -0.8, elbF: 0.3, sword: 2.95, armB: 0.8, elbB: 0.4, twist: -0.7, pelv: 0.7,
+  ground: false, lean: 0.2, chest: 0.08, head: 0.0,
+  legF: 0.78, kneeF: 0.4, footF: 0.05, legB: -0.3, kneeB: 0.85, footB: 0.7,
+  armF: -1.15, elbF: 0.3, sword: 3.15, armB: 1.15, elbB: 0.7, twist: -0.7, pelv: 0.8,
 });
 const REACH_DOWN = pose({
-  ground: false, lean: 0.12, chest: 0.05, head: 0.08,
-  legF: 0.32, kneeF: 0.4, footF: 0.1, legB: -0.2, kneeB: 0.35, footB: 0.35,
-  armF: -0.75, elbF: 0.3, sword: 2.9, armB: 0.8, elbB: 0.45, twist: -0.7, pelv: 0.5,
+  ground: false, lean: 0.18, chest: 0.08, head: 0.04,
+  legF: 0.5, kneeF: 0.6, footF: 0.1, legB: -0.25, kneeB: 0.45, footB: 0.35,
+  armF: -1.05, elbF: 0.3, sword: 3.05, armB: 1.05, elbB: 0.75, twist: -0.7, pelv: 0.55,
 });
 /** the three-point landing, only after a long drop: one knee down, free hand to the ground, blade flung back */
 export const LAND = pose({
@@ -86,12 +87,38 @@ export const LAND = pose({
   legF: 1.25, kneeF: 2.15, legB: -0.35, kneeB: 2.0,
   armF: -1.2, elbF: 0.1, sword: 3.3, armB: 0.35, elbB: 0.1, eye: 1, twist: -0.6, pelv: 0.6,
 });
-/** wall cling: crouched against the stone, back hand and foot gripping it, blade ready */
+/**
+ * Wall hold: he hangs from the side of it by one hand. He is drawn facing the wall (`Player.bodyFacing`): the balls of
+ * both feet are planted on it, the far arm is straight and takes his weight, and he leans back off it with the blade held
+ * out behind, over the drop, while his head turns to watch below. The feet and the hand are aimed at the wall
+ * itself (see `cling`), so they stay on it however he breathes and slides.
+ */
 export const CLING = pose({
-  ground: false, lean: -0.02, chest: 0.16, head: -0.1,
-  legB: -1.15, kneeB: 1.1, footB: -0.4, legF: 0.95, kneeF: 1.6, footF: 0.4,
-  armB: -2.3, elbB: -0.35, armF: 0.1, elbF: 0.5, sword: 1.95,
+  ground: false, lean: -0.32, chest: 0.3, head: 0.08,
+  armF: -1.0, elbF: 0.3, sword: 2.66, twist: -1.05, pelv: 0.9, roll: 1, eye: 1,
 });
+/** `t` frames on the wall, `slide` 0..1 how fast he is going down it */
+function cling(t: number, time: number, slide: number): Pose {
+  const { THIGH, SHIN, ANKLE, UARM, FARM } = DIM, full = THIGH + SHIN + ANKLE, wall = 7;
+  // the catch: he folds up against it, then his weight swings back out on the arm and settles
+  const hit = Math.exp(-t / 5.5) * Math.cos(t / 6), b = Math.sin(time * 2.2);
+  const p: Pose = { ...CLING };
+  p.lean += 0.42 * hit - 0.015 * b - 0.05 * slide;
+  p.chest += 0.2 * hit + 0.025 * b;
+  p.hipX = -6.9 + 3.6 * hit - 0.2 * b - 0.6 * slide;
+  p.lift = 13.2 + 2.6 * hit + 0.2 * b - 0.6 * slide - full;
+  p.armF += 0.5 * hit + 0.03 * b - 0.35 * slide; p.sword += -0.25 * hit + 0.03 * b + 0.3 * slide;
+  // one foot high under him, the other long and low; sliding, the low leg is run out to brake
+  legIK(p, true, wall - 2.7, -7.4, -1.2, full);
+  legIK(p, false, wall - 2.6, 0.4 + 1.6 * slide, -1.15, full);
+  // the far hand, hooked over the edge of it (`solve` puts the shoulder here)
+  const up = p.lean + p.chest, ux = Math.sin(up), uy = -Math.cos(up), off = -0.1 - 2.1 * p.twist;
+  const shX = p.hipX + Math.sin(p.lean) * DIM.SPINE_LOW + ux * (DIM.SPINE_UP - 0.4) - uy * off, shY = -full - p.lift - Math.cos(p.lean) * DIM.SPINE_LOW + uy * (DIM.SPINE_UP - 0.4) + ux * off;
+  const dx = wall + 1.5 - shX, dy = -31 - 1.5 * slide - shY, d = clamp(Math.hypot(dx, dy), 4, UARM + FARM - 0.1);
+  const al = Math.acos((UARM * UARM + d * d - FARM * FARM) / (2 * UARM * d)), be = Math.acos((FARM * FARM + d * d - UARM * UARM) / (2 * FARM * d));
+  p.armB = Math.atan2(dx, dy) - al; p.elbB = al + be;
+  return p;
+}
 /** dash: one long low bound: torso thrown forward, both arms swept back, blade trailing level */
 export const DASH = pose({
   ground: false, lift: -4.6, lean: 1.0, chest: 0.12, head: -0.5,
@@ -326,10 +353,7 @@ function locomotion(p: Player, raw: boolean): Pose {
 
   const time = snap(p.animClock, T.locoFps, raw) / 60;
   if (p.clinging) {
-    // breathing against the stone; slides make him dig in
-    const b = Math.sin(time * 2.6);
-    const slide = clamp(p.vy / 200, 0, 1);
-    return { ...CLING, chest: CLING.chest + b * 0.04, armB: CLING.armB + b * 0.04 + slide * 0.25, kneeF: CLING.kneeF - slide * 0.3 };
+    return cling(p.gripT, time, clamp(p.vy / 160, 0, 1));
   }
   if (!p.onGround) {
     // Three things shape a leap: where it is in its arc, whether he is travelling, and how near the ground is.

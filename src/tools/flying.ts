@@ -202,28 +202,31 @@ export class Pot implements Actor {
     this.spin += s.vx * DT * 0.05;
     if (this.t % 2 === 0) w.particles.embers(s.x, s.y - 6, 1, '#ffd257', 26);
     if (this.t < FUSE && !struckBy(w, s)) return true;
-    this.burst(w);
+    blast(w, this.s.x, this.s.y);
     return false;
-  }
-  private burst(w: World) {
-    const { x, y } = this.s;
-    let gy: number | null = null;
-    for (let d = 0; d < 70 && gy === null; d += 2) if (w.map.solidAt(x, y + d)) gy = y + d;
-    explode(w, x, y, gy, BLAST);
-    for (let i = 0; i < 8; i++) { const a = rand(-Math.PI, 0), v = rand(120, 300); w.particles.spawn({ type: 'stone', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.5, 0.9), size: rand(1.4, 2.8), color: '#a4522c', grav: 1200, rot: rand(0, TAU), vr: rand(-14, 14), drag: 0.99 }); }
-    for (const e of w.enemies) {
-      if (e.dead || e.passive) continue;
-      const d = Math.hypot(clamp(x, e.x, e.x + e.w) - x, clamp(y, e.y, e.y + e.h) - y);
-      if (d > BLAST) continue;
-      const dir = Math.sign(e.cx - x) || 1;
-      e.ignite(75);
-      playerHitsEnemy(w, hitbox({ ...e.hurtbox(), team: 'player', owner: w.player, hitSet: new Set(), damage: Math.round(50 * (1 - 0.45 * (d / BLAST))), fire: 1, kbx: dir * 300, kby: -190, hitstop: 6, shake: 0.2, kind: 'proj', chakra: 0, srcX: x }), e);
-      if (!e.dead) e.addPosture(w, 22);
-    }
   }
   draw(c: C) {
     c.save(); c.translate(this.s.x, this.s.y); c.rotate(this.spin);
     drawPot(c, this.t, true);
     c.restore();
   }
+}
+
+/** A fire pot goes off at (x, y), whoever threw it: every foe near is burnt and thrown back, and pots and chests are broken. */
+export function blast(w: World, x: number, y: number) {
+  let gy: number | null = null;
+  for (let d = 0; d < 70 && gy === null; d += 2) if (w.map.solidAt(x, y + d)) gy = y + d;
+  explode(w, x, y, gy, BLAST);
+  for (let i = 0; i < 8; i++) { const a = rand(-Math.PI, 0), v = rand(120, 300); w.particles.spawn({ type: 'stone', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.5, 0.9), size: rand(1.4, 2.8), color: '#a4522c', grav: 1200, rot: rand(0, TAU), vr: rand(-14, 14), drag: 0.99 }); }
+  for (const e of w.enemies) {
+    if (e.dead || e.passive) continue;
+    const d = Math.hypot(clamp(x, e.x, e.x + e.w) - x, clamp(y, e.y, e.y + e.h) - y);
+    if (d > BLAST) continue;
+    const dir = Math.sign(e.cx - x) || 1;
+    e.ignite(75);
+    playerHitsEnemy(w, hitbox({ ...e.hurtbox(), team: 'player', owner: w.player, hitSet: new Set(), damage: Math.round(50 * (1 - 0.45 * (d / BLAST))), fire: 1, kbx: dir * 300, kby: -190, hitstop: 6, shake: 0.2, kind: 'proj', chakra: 0, srcX: x }), e);
+    if (!e.dead) e.addPosture(w, 22);
+  }
+  w.battle?.blast(x, y, BLAST);
+  w.loot.strike(w, { x: x - 30, y: y - 30, w: 60, h: 60, hitSet: new Set() });
 }

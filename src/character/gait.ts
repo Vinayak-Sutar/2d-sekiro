@@ -48,7 +48,7 @@ interface Style {
 }
 const WALK: Style = { stride: 44, duty: 0.6, centre: 0, lift: 4.2, toe: 0.6, hip: 21.2, bounce: -0.55, lean: 0.02, swing: 0.34, twist: 0.55 };
 /** A warrior's sprint, not a jog: long, flat, springing strides, the chest up and driving, the free arm cutting the air. */
-const RUN: Style = { stride: 100, duty: 0.25, centre: -2.6, lift: 5.4, toe: 1.0, hip: 20.3, bounce: 0.5, lean: 0.26, swing: 0.36, twist: 0.95 };
+const RUN: Style = { stride: 100, duty: 0.25, centre: -2.6, lift: 5.4, toe: 1.0, hip: 20.75, bounce: 0.5, lean: 0.26, swing: 0.36, twist: 0.95 };
 /** Stealth: half kneeling as he goes. The front knee stays high, the back one all but brushes the ground at every step. */
 const SNEAK_: Style = { stride: 44, duty: 0.58, centre: 1.0, lift: 3.2, toe: 0.62, hip: 13, bounce: -0.3, lean: 0.4, swing: 0.14, twist: 0.4 };
 
@@ -257,16 +257,16 @@ export class Gait {
     const F = smooth(i.free ?? 0);
     // he stands straight: at ease and on guard the back is one line, the chest open, the chin level
     const lean = L(0.0, 0.035, 0.34) + sway * 0.012 + this.accel * 0.1;
-    const chest = L(-0.04, -0.03, 0.1) + br * 0.036;
+    const chest = L(-0.04, -0.03, 0.1) + br * 0.05;
     const pose: Pose = {
       ...IDLE,
       lean, chest,
-      head: L(0.05, 0.04, 0.1) + turn * 0.025 - br * 0.012 - (lean + chest) * 0.55,
+      head: L(0.05, 0.04, 0.1) + turn * 0.035 - br * 0.012 - (lean + chest) * 0.55,
       twist: L(-0.75, -0.95, -0.3) + sway * 0.06, pelv: L(0.35, 0.6, 0.4),
       armF: lerp(L(-0.3, -0.5, -0.8) - br2 * 0.035, L(0.02, 0.05, 0.3) - br2 * 0.04, F) + sway * 0.02, elbF: lerp(L(0.16, 0.36, 0.5), L(0.2, 0.3, 0.7), F) + br2 * 0.05,
       sword: L(2.64, 2.74, 2.98) + br2 * 0.03 + sway * 0.012 + rock * 0.03 - brake * 0.1,
       armB: L(0.16, 0.24, 0.6) + br2 * 0.045 - sway * 0.03 + brake * 0.4, elbB: L(0.2, 0.5, 0.7) + br2 * 0.07,
-      lift: L(21.7, READY_HIP, 13.5) + br * 0.38 - Math.abs(sway) * 0.16 - 0.4 * rock * rock - 1.1 * brake - (DIM.THIGH + DIM.SHIN + DIM.ANKLE),
+      lift: L(22.25, READY_HIP, 13.5) + br * 0.55 - Math.abs(sway) * 0.16 - 0.4 * rock * rock - 1.1 * brake - (DIM.THIGH + DIM.SHIN + DIM.ANKLE),
       hipX: L(-0.35, 0.2, 0.5) + sway * 0.95 + rock * 0.8 + 1.8 * brake,
       eye: R > 0.5 || sn ? 1 : 0,
     };

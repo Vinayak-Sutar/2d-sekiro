@@ -31,7 +31,9 @@ export function begin(p: Player, def: SkillDef) {
   d.front = clamp(Math.max(j.anF.x, j.anB.x), 2, 15);
   d.back = clamp(Math.min(j.anF.x, j.anB.x), -15, -2);
 }
-export function pay(p: Player, def: SkillDef) { p.chakra = Math.max(0, p.chakra - def.cost); }
+/** spells let go, ever: a lesson counts them */
+export const casts = { n: 0 };
+export function pay(p: Player, def: SkillDef) { casts.n++; p.chakra = Math.max(0, p.chakra - def.cost); }
 
 /** He stands where he is. False once the ground is gone from under him. */
 export function stand(p: Player, w: World): boolean {

@@ -3,15 +3,8 @@ import { sfx } from '../core/audio';
 import type { World } from '../world';
 import { Volley } from '../enemies/volley';
 import { perilHints } from './perilCue';
-import type { SpawnType } from '../level/level01';
+import { FOES } from '../level/foes';
 
-/** Every foe in the game, by the name it is asked for. */
-export const FOES: { head: string; list: [string, SpawnType][] }[] = [
-  { head: 'New', list: [['Padati', 'padati'], ['Dhalait (shield)', 'dhalait'], ['Gadadhar', 'gada'], ['Dvarapala', 'dvarapala']] },
-  { head: 'Older', list: [['Husk', 'husk'], ['Spearman', 'spear'], ['Shadow', 'shadow'], ['Ronin', 'ronin'], ['Oni Monk', 'oni'], ['Shield Brute', 'brute'], ['Lantern Archer', 'archer']] },
-  { head: 'Bosses', list: [['Meghanada (spear)', 'meghanada'], ['Vrika (werewolf)', 'vrika'], ['Kagerō', 'kagero'], ['Jade Sentinel', 'sentinel']] },
-  { head: 'Practice', list: [['Training Post', 'dummy'], ['Bounce Lantern', 'lantern']] },
-];
 const CHAKRA: [string, 'maxChakra' | 'chakraPerHit' | 'chakraPerPerfect'][] = [['Bar size', 'maxChakra'], ['Gained per hit', 'chakraPerHit'], ['Gained per deflect', 'chakraPerPerfect']];
 const KEY = 'ink-ember-dev';
 

@@ -102,29 +102,35 @@ const PELT = '#c9832f', PELT_SHADE = '#8d5520', STRIPE = '#2e1a10', PELT_PALE = 
 const IRON = '#4e4b54', IRON_DARK = '#2f2d34', IRON_HI = '#b9b6bf', HAIR = '#17110f';
 
 export class Gadadhar extends Enemy {
-  private gait = new Gait();
-  private plant = new Plant();
-  private pose: Pose = IDLE;
-  private joints: Joints = solve(IDLE);
-  private from: Pose = IDLE;
-  private blend = 99;
-  private blendLen = 7;
-  private key = '';
-  private clock = Math.floor(Math.random() * 200);
-  private drawnFacing = 1;
-  private lead = true;
+  protected gait = new Gait();
+  /** his blows, and the strings he makes of them */
+  protected book: Record<string, Blow> = BLOWS;
+  protected strings: { blows: string[]; near: number; far: number }[] = STRINGS;
+  protected plant = new Plant();
+  protected pose: Pose = IDLE;
+  protected joints: Joints = solve(IDLE);
+  protected from: Pose = IDLE;
+  protected blend = 99;
+  protected blendLen = 7;
+  protected key = '';
+  protected clock = Math.floor(Math.random() * 200);
+  protected drawnFacing = 1;
+  protected lead = true;
 
-  private string: BlowName[] = [];
-  private idx = 0;
+  protected string: string[] = [];
+  protected idx = 0;
   /** extra frames he holds the mace drawn back before the foot lifts */
-  private hold = 0;
-  private cd = 50;
-  private last = -1;
-  private jolt = 0;
+  protected hold = 0;
+  /** off the ground of his own accord: no foot is planted */
+  protected aloft = false;
+  protected cloths = [CLOTH, CLOTH_FAR];
+  protected cd = 50;
+  protected last = -1;
+  protected jolt = 0;
 
-  private far = new RimLayer();
-  private body = new RimLayer();
-  private front = new RimLayer();
+  protected far = new RimLayer();
+  protected body = new RimLayer();
+  protected front = new RimLayer();
 
   constructor(x: number, y: number) {
     super(x, y, 30, 58, 120);
@@ -161,31 +167,31 @@ export class Gadadhar extends Enemy {
   }
 
   // ───────────────────────────────────────────── deciding
-  private begin(w: World, blows: BlowName[]) {
+  protected begin(w: World, blows: string[]) {
     this.string = blows;
     this.idx = 0;
     this.facePlayer(w);
     this.lead = this.joints.anF.x >= this.joints.anB.x;
     this.blow();
   }
-  private blow() {
+  protected blow() {
     const name = this.string[this.idx];
     this.hold = name === 'smash' ? [0, 0, 14, 28][Math.floor(Math.random() * 4)] : Math.random() < 0.3 ? 12 : 0;
     this.newAttack();
     this.setState('blow');
   }
-  private get current(): Blow { return BLOWS[this.string[this.idx]] ?? BLOWS.swing; }
+  protected get current(): Blow { return this.book[this.string[this.idx]] ?? BLOWS.swing; }
   /** Frames into the blow as it is drawn: the hold is spent just before the foot lifts. */
-  private timeline(t = this.t): number {
+  protected timeline(t = this.t): number {
     const still = this.current.hit - STEP;
     return t <= still ? t : Math.max(still, t - this.hold);
   }
-  private choose(w: World): BlowName[] {
+  protected choose(w: World): string[] {
     const far = this.distX(w) > 96;
-    const opts = STRINGS.map((s, i) => ({ i, weight: (far ? s.far : s.near) * (i === this.last ? 0.35 : 1) }));
+    const opts = this.strings.map((s, i) => ({ i, weight: (far ? s.far : s.near) * (i === this.last ? 0.35 : 1) }));
     let r = Math.random() * opts.reduce((a, o) => a + o.weight, 0);
-    for (const o of opts) if ((r -= o.weight) <= 0) { this.last = o.i; return STRINGS[o.i].blows; }
-    return STRINGS[0].blows;
+    for (const o of opts) if ((r -= o.weight) <= 0) { this.last = o.i; return this.strings[o.i].blows; }
+    return this.strings[0].blows;
   }
 
   update(w: World) {
@@ -205,7 +211,7 @@ export class Gadadhar extends Enemy {
         this.facePlayer(w);
         this.vx = 0;
         if (w.player.state === 'dead') { if (this.t > 90) this.setState('idle'); break; }
-        const busy = w.enemies.some((e) => e !== this && !e.dead && e.state === 'blow'), want = busy ? 110 : 74;
+        const busy = this.waits(w), want = busy ? 110 : 74;
         if (adx > want) this.vx = this.facing * (adx > 200 ? 62 : 44);
         for (const e of w.enemies) if (e !== this && !e.dead && !e.passive && Math.abs(e.cx - this.cx) < 36) this.vx += (Math.sign(this.cx - e.cx) || 1) * 30;
         if (this.cd > 0) this.cd--;
@@ -220,7 +226,7 @@ export class Gadadhar extends Enemy {
     }
   }
 
-  private strike(w: World) {
+  protected strike(w: World) {
     const name = this.string[this.idx], b = this.current, t = this.timeline(), still = b.hit - STEP, moved = t !== this.timeline(this.t - 1); // (false while he holds)
     this.vx = 0;
     if (t < still) this.facePlayer(w);
@@ -253,7 +259,7 @@ export class Gadadhar extends Enemy {
   }
 
   /** The gada meets the ground: everything jumps, and the earth is cracked where it landed. */
-  private quake(w: World) {
+  protected quake(w: World) {
     const x = this.cx + this.facing * 56, y = this.feetY;
     sfx.play('slam', 1);
     w.camera.addTrauma(0.5);
@@ -281,7 +287,7 @@ export class Gadadhar extends Enemy {
   }
 
   // ───────────────────────────────────────────── moving
-  private animate(w: World) {
+  protected animate(w: World) {
     this.clock++;
     this.jolt *= 0.86;
     const s = this.dead ? 'dead' : this.mien, sl = !this.dead && this.slain?.kill.foe ? this.slain : null, held = !this.dead && (this.seized > 0 || !!this.slain);
@@ -296,7 +302,7 @@ export class Gadadhar extends Enemy {
     let target: Pose;
     if (afoot) {
       target = this.gait.update({
-        cx: this.cx / SCALE, vx: (this.x - this.px) / DT / SCALE, facing: this.facing, dt: DT, time: (this.clock / 60) * 0.8,
+        cx: this.cx / this.killScale, vx: (this.x - this.px) / DT / this.killScale, facing: this.facing, dt: DT, time: (this.clock / 60) * 0.8,
         ready: s === 'stance' ? 0.9 : 0.5, sneaking: false, crouching: false, free: 1,
       }, this.joints);
       // the mace lies across his shoulder, and settles there with every step
@@ -305,7 +311,7 @@ export class Gadadhar extends Enemy {
       if (this.dazed > 0) choke(target, this.clock);
       if (this.gait.landed && Math.abs(this.x - this.px) > 0.4) {
         this.jolt = Math.max(this.jolt, 0.16);
-        if (this.distX(w) < 260) { sfx.play('step', 1.3); w.particles.dust(this.gait.landed.x * SCALE, this.feetY, 1); }
+        if (this.distX(w) < 260) { sfx.play('step', 1.3); w.particles.dust(this.gait.landed.x * this.killScale, this.feetY, 1); }
       }
     } else {
       this.gait.release();
@@ -320,7 +326,7 @@ export class Gadadhar extends Enemy {
     if (this.jolt > 0.02) { out.lean -= 0.1 * this.jolt; out.head += 0.1 * this.jolt; out.chest -= 0.06 * this.jolt; out.lift -= 1.2 * this.jolt; }
     out.ground = false; out.roll = 1;
     if (afoot) this.gait.resolve(out);
-    if (s === 'blow' && !held) this.plant.update(out, this.joints, this.cx / SCALE, this.facing, (this.px + this.w / 2) / SCALE, this.drawnFacing, { free: this.lead ? 0 : 1 });
+    if (s === 'blow' && !held && !this.aloft) this.plant.update(out, this.joints, this.cx / this.killScale, this.facing, (this.px + this.w / 2) / this.killScale, this.drawnFacing, { free: this.lead ? 0 : 1 });
     else this.plant.release();
     this.drawnFacing = this.facing;
     this.pose = out;
@@ -328,13 +334,16 @@ export class Gadadhar extends Enemy {
   }
 
   // ───────────────────────────────────────────── drawing
+  /** armour over his body and on his near shoulder: a champion's (nothing here) */
+  protected mail(_g: CanvasRenderingContext2D, _j: Joints, _tone: (c: string) => string, _detail: boolean) { /* bare */ }
+  protected pauldron(_g: CanvasRenderingContext2D, _j: Joints, _tone: (c: string) => string, _detail: boolean) { /* bare */ }
   drawBody(ctx: CanvasRenderingContext2D, fx: number, fy: number, c: Col) {
     const j = this.joints, ps = this.pose;
     const probe = c('#123456'), flat = probe === '#123456' ? null : probe;
     const local = (g: CanvasRenderingContext2D, fn: () => void) => {
       g.save();
       g.translate(fx, fy);
-      g.scale(this.facing * SCALE, SCALE);
+      g.scale(this.facing * this.killScale, this.killScale);
       fn();
       g.restore();
     };
@@ -359,7 +368,7 @@ export class Gadadhar extends Enemy {
     const slung = !this.dead && (this.state === 'idle' || this.state === 'stance') && this.seized <= 0;
 
     this.far.draw(ctx, bx, by, bw, bh, (g, tone) => local(g, () => {
-      leg(g, tone, CLOTH_FAR, SKIN_FAR, j.hpB, j.knB, j.anB, j.toeB, j.tdB);
+      leg(g, tone, this.cloths[1], SKIN_FAR, j.hpB, j.knB, j.anB, j.toeB, j.tdB);
       arm(g, tone(SKIN_FAR), j.shB, j.elB, j.haB);
       bracer(g, tone(IRON_DARK), j.elB, j.haB);
     }), flat, rim, 0.3, null);
@@ -372,7 +381,7 @@ export class Gadadhar extends Enemy {
     const flap = [a, vadd(vadd(a, vmul(hang, 8.6)), vmul(side, -0.6)), vadd(mid(a, b, 0.36), vmul(hang, 12.4)), vadd(mid(a, b, 0.62), vmul(hang, 8.8)), vadd(vadd(b, vmul(hang, 11.2)), vmul(side, 1.2)), b];
     const belly = P(spine, fLow, 6.9, uLow, -1.6);
     this.body.draw(ctx, bx, by, bw, bh, (g, tone) => local(g, () => {
-      leg(g, tone, CLOTH, SKIN, j.hpF, j.knF, j.anF, j.toeF, j.tdF);
+      leg(g, tone, this.cloths[0], SKIN, j.hpF, j.knF, j.anF, j.toeF, j.tdF);
       fillWith(g, tone(SKIN), () => smoothClosed(g, [ // a wrestler: a barrel of a chest over a great hard belly
         P(hip, fLow, -5.4, uLow, -0.6), P(hip, fLow, 0.2, uLow, -2.2), P(hip, fLow, 5.0, uLow, 0.2),
         belly, P(spine, fLow, 6.6, uLow, 1.8), P(chest, fUp, 6.6, uUp, -3.0), P(chest, fUp, 5.6, uUp, 0.8),
@@ -380,6 +389,7 @@ export class Gadadhar extends Enemy {
         P(chest, fUp, -6.4, uUp, -2.8), P(spine, fLow, -4.8, uLow, -0.4),
       ], 1));
       fillWith(g, tone(PELT), () => smoothClosed(g, flap, 0.45));
+      this.mail(g, j, tone, false);
       this.head(g, j, tone, false);
     }), flat, rim, 0.5, 'rgba(40,70,60,0.26)');
     if (!flat) local(ctx, () => {
@@ -406,6 +416,7 @@ export class Gadadhar extends Enemy {
       line(ctx, [P(hip, fLow, -5.3, uLow, 3.6), P(hip, fLow, 0, uLow, 2.6), P(hip, fLow, 5.2, uLow, 3.4)], GOLD_DARK, 0.6);
       for (const x of [-3, 0.2, 3.4]) { const q = P(hip, fLow, x, uLow, 1.7 + Math.abs(x) * 0.12); fillWith(ctx, IRON, () => circle(ctx, q.x, q.y, 1.15)); fillWith(ctx, IRON_HI, () => circle(ctx, q.x - 0.3, q.y - 0.35, 0.45)); }
       for (const [k, q] of [[j.knF, j.anF], [j.knB, j.anB]]) { const d = norm(vsub(q, k)), n = { x: -d.y, y: d.x }, p = mid(k, q, 0.88); line(ctx, [vadd(p, vmul(n, 2.2)), vadd(p, vmul(n, -2.2))], k === j.knF ? IRON_HI : IRON, 1.3); }
+      this.mail(ctx, j, (k) => k, true);
       this.head(ctx, j, (k) => k, true);
     });
 
@@ -414,6 +425,7 @@ export class Gadadhar extends Enemy {
       if (ps.two > 0.5) fillWith(g, tone(SKIN_FAR), () => circle(g, j.haB.x, j.haB.y, 2.1));
       arm(g, tone(SKIN), j.shF, j.elF, j.haF);
       bracer(g, tone(IRON), j.elF, j.haF);
+      this.pauldron(g, j, tone, false);
     }), flat, rim, 0.46, null);
     if (!flat) local(ctx, () => {
       ctx.lineCap = 'round';
@@ -422,11 +434,12 @@ export class Gadadhar extends Enemy {
       const q = mid(j.shF, j.elF, 0.6); line(ctx, [vadd(q, vmul(un, 3.0)), vadd(q, vmul(un, -3.0))], GOLD_TRIM, 1.1);
       for (const k of [0.46, 0.64, 0.82]) { const r = mid(j.elF, j.haF, k), w0 = 2.75 - k * 0.5; line(ctx, [vadd(r, vmul(n, w0)), vadd(r, vmul(n, -w0))], k === 0.64 ? IRON_HI : IRON_DARK, 0.6); }
       for (const k of [-0.9, 0.1, 1.1]) line(ctx, [vadd(j.haF, vadd(vmul(n, k), vmul(d, 0.3))), vadd(j.haF, vadd(vmul(n, k), vmul(d, 1.7)))], SKIN_SHADE, 0.4); // knuckles
+      this.pauldron(ctx, j, (q) => q, true);
     });
   }
 
   /** Shaven but for a knot of hair, with a beard like a hedge and rings in his ears. `detail` paints the face on top. */
-  private head(g: CanvasRenderingContext2D, j: Joints, tone: (c: string) => string, detail: boolean) {
+  protected head(g: CanvasRenderingContext2D, j: Joints, tone: (c: string) => string, detail: boolean) {
     if (!detail) fillWith(g, tone(SKIN_SHADE), () => capsule(g, vadd(j.neck, vmul(j.uUp, -1.6)), vadd(j.head, vmul(j.uUp, -0.6)), 4.0, 3.1)); // no neck to speak of
     g.save();
     g.translate(j.head.x + 0.5, j.head.y);
@@ -459,7 +472,7 @@ export class Gadadhar extends Enemy {
   }
 
   /** The gada: an iron haft as thick as a wrist, a ribbed globe, a crown and a spike on top of it. */
-  private gada(g: CanvasRenderingContext2D, j: Joints, flat: string | null) {
+  protected gada(g: CanvasRenderingContext2D, j: Joints, flat: string | null) {
     const v = vsub(j.swordTip, j.swordBase), L = Math.hypot(v.x, v.y) || 1, s = Math.max(0.35, L / 29), d = { x: v.x / L, y: v.y / L }, n = { x: -d.y, y: d.x };
     const at = (l: number, w: number): Vec => vadd(vadd(j.swordBase, vmul(d, l * s)), vmul(n, w));
     const col = (c: string) => flat ?? c, R = 7.6, ang = Math.atan2(d.y, d.x), o = at(22, 0);

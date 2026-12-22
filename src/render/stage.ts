@@ -16,6 +16,8 @@ export interface StageDef {
   floorY: number;
   /** world x of the middle of the court, and of its two ends */
   cx: number; left: number; right: number;
+  /** from here on the ground is trodden red earth, for wrestling and fighting (the jungle) */
+  yard?: number;
 }
 
 /** A painted place to fight in: what lies behind the fighters, the floor under them, and what hangs in front. */

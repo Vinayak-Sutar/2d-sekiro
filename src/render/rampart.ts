@@ -127,7 +127,7 @@ export class Rampart implements StageArt {
   }
 
   drawBack(ctx: C, cam: Camera, viewW: number, viewH: number, dt: number) {
-    const m = ctx.getTransform(), res = clamp(Math.ceil(m.a * 2) / 2, 1, 3);
+    const m = ctx.getTransform(), res = clamp(Math.ceil((m.a / cam.cineZoom) * 2) / 2, 1, 3);
     if (res !== this.res) this.paint(res);
     this.time += dt;
     this.storm += (this.mood - this.storm) * Math.min(1, dt * 0.8);
@@ -187,6 +187,7 @@ export class Rampart implements StageArt {
     const { floorY: fy, cx, left, right } = this.def, W = right - left + 560;
     if (!this.ground) this.paintGround(this.res || 2);
     const shift = cx - camX;
+    ctx.fillStyle = '#0d0d14'; ctx.fillRect(v.x - 20, fy + FRONT * 0.45, v.w + 40, FRONT * 0.6); // (leaned over at the far ends, the sheet does not reach the corners)
     ctx.save();
     ctx.transform(1, 0, shift / -HORIZON, 1, cx, fy);
     ctx.drawImage(this.ground!, -W / 2, BACK - 20, W, FRONT - BACK + 30);

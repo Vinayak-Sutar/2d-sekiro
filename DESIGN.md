@@ -8,7 +8,7 @@ Everything is drawn in code (no image assets). The game uses TypeScript, Vite an
 - **Chakra** is the energy behind every skill: one bar of 100 under the health bar. A larger chakra skill system comes later.
 - **Every attack can be blocked and deflected unless it is marked.** No flash, ring or ping says when: the enemy's movement does (see *Designing a readable enemy*).
 - **One enemy at a time.** The Dvarapala came first, then the Padati, a basic foot soldier, then the Gadadhar, a slow mace-bearer, then the Dhalait, a shield-bearer. The next one is started when these feel right.
-- **One arena, two backdrops:** the Jungle (the default) and the Temple Court, chosen on the title or pause screen. The earlier level and its enemies are still in the code but not in the game; the enemies can be fought in the Character Lab.
+- **The Jungle is the testing ground** (the default place): people to talk to on the left, the training ground on the right (see "The testing ground"). The Temple Court is the plain arena with its waves. Both are chosen on the title or pause screen. The earlier level and its enemies are still in the code but not in the game; the enemies can be fought in the Character Lab.
 
 ```powershell
 npm install
@@ -228,6 +228,22 @@ The temple's gate guardian: brass mask, tall crown, a broad straight khanda held
 - **Deflecting the last blow of a string staggers him** for 40 frames. Breaking his posture opens a Deathblow.
 - Each blow is a short list of key drawings: the upper body as a pose, hips and feet as positions, so feet stay planted until a key moves them.
 
+### The small ones (`src/enemies/critter.ts` and five files beside it)
+Five foes with a hit or two in them, no posture and no bars. Each has one blow, one shape that tells you about it, and one clever answer beside the plain one. Each also plays on something the others don't: noise, looks, a direction, a weapon to be used, a missile to be returned. They wait for one another as the soldiers do (`Critter.crowded`), so there is one tell to read at a time.
+
+| | hits | damage | tell → lands (frames) | plain answer | clever answer |
+|---|---|---|---|---|---|
+| **Chamgadar**, fruit bat (`chamgadar.ts`) | 1 | 10 | 30 → 46, wings thrown wide | cut it as it dives (13-frame window) | creep under it and it never wakes; a deflect drops it on the floor for 110 |
+| **Matka Chor**, pot thief (`matka.ts`) | pot, then 1 | 11 | 30 → 58, squats and shivers | step aside, hit him while he is dizzy (52) | spot which pot has eyes; run him down for his gold (up to 16) |
+| **Bichhu**, scorpion (`bichhu.ts`) | 2 through the shell | 13 | 40, tail drawn back and up | thrust or fire, which go through the shell | turn it over (low cut, stab from above, deflect, blast): 130 frames when one cut kills |
+| **Kathputli**, string puppet (`kathputli.ts`) | 4 | 12 | 38 → 49, hauled up and back | hit it, and it swings away | cut the strings (up-cut, any cut in the air): dead at once, double chakra. Or swing it into its friends: 20 |
+| **Golandaz**, bombardier (`golandaz.ts`) | 2 | up to 22 | 42 to the throw, then a 118 fuse | close in, he has no other weapon | cut or deflect the pot back to him; its blast hurts everyone. Set him alight and the basket goes up |
+
+- All their blows can be blocked and deflected; the perfect window lands within about 10 frames of contact for each.
+- Matka Chor sits among real pots and is drawn by the same function. If he reaches a whole pot he hides in it (twice at most), and that pot's gold is his.
+- Chamgadar goes home if the hero leaves, or if it is more than 420 px from its perch.
+- `bash cine/critters.sh` fights all of them with the hero's own buttons, in a few seconds; `bash cine/run.sh crittersheet bichhu` draws one in every state.
+
 ## Older enemies (Character Lab only)
 
 | Enemy | Where | What it tests |
@@ -271,6 +287,7 @@ The Character Lab (`lab.html`) has a **Dojo** row that spawns any foe next to th
 | Slot | **Root Snare** | 30 | One sign, then both palms to the ground (frame 28). Roots run 235 px ahead and hold every grounded foe they reach for 3.2 s. 8 damage. They stop at walls and drops, and miss anyone in the air. |
 | Slot | **Levitate** | 40 | Cupped hands lift (frame 28). Everyone within 85 px of the nearest foe ahead is drawn together and hangs in the air for 2.7 s, then falls: posture damage and a stagger. 4 damage. |
 | Slot | **Frost Palm** | 30 | Palms pressed, drawn back, pushed out (frame 27). Freezes everyone within 135 px ahead for 2.7 s. 10 damage. The ice cracks when it is about to give. |
+| Slot | **Vayavya (the wind)** | 30 | The wind's sign, both arms swept back, then thrown forward (frame 31). It runs 238 px ahead, a little weaker at the far end, and stops at walls. 8 damage; the harm is in what they are blown into. See "The wind". |
 | E · Skill + Down | **Earth Ripple** | 40 | the hero plants the sword. Two stone waves go each way for 6 tiles and stop at walls and ledges. In the air it becomes a dive followed by the ripple. Passes under the Shield Brute's shield. |
 | R · Skill + Up | **Rising Fang** | 20 | An upward spinning slash that hits repeatedly. Once per airtime. |
 
@@ -283,6 +300,24 @@ The Character Lab (`lab.html`) has a **Dojo** row that spawns any foe next to th
 - **Three holds:** roots, ice and the lift. All of them break off what the foe was doing, even behind a raised guard. A held foe does not act, guard or recover posture, and takes every blow in full. If his posture breaks while he is held, the deathblow is open as usual.
 - **Never for ever:** each hold in a row lasts 60% as long as the one before, and under 0.6 s he shrugs it off ("Resisted"). He forgets one hold every 10 s. Bosses are held for 60% of the time.
 - **It costs nerve:** the cast can be interrupted by any hit, so it wants a gap or a deflect first.
+
+### The wind (`src/skills/wind.ts`, `src/combat/blown.ts`)
+How far a foe goes depends on `Enemy.bulk`, which any later pushing move should use too.
+
+| Bulk | Who | Carried, from close by | What happens |
+|---|---|---|---|
+| 0 | small creatures | 200–265 px | over and over through the air; the pot thief and the bat do not survive the landing |
+| 1 | Padati, Dhalait, Golandaz | about 150 px | off his feet, on his back; 14 damage with the landing |
+| 2 | Gadadhar, Dvarapala | about 95 px | driven back on his feet and shaken; 10 damage |
+| 3 | champions and bosses | about 30 px | gives ground, goes on with what he was doing; 4 damage, 8 posture |
+| 4 | the elephant | 8 px | hardly notices |
+
+- **What he meets on the way:** a wall (up to 14 more, and posture), another foe (9 to both, and that one is blown too), a long fall (up to 24 more).
+- **Pits of spikes kill** anyone the wind can carry, in every level (the Jungle's thorns, the Castle's spears, the Canopy's thorns), however he gets there. The kill counts and pays as usual. A boss digs in at the edge; if one ever does land on spikes he loses 40 and drags himself out.
+- **With the other spells:** a lifted man counts as one bulk lighter, so Levitate and then the wind carries a Gadadhar into a pit from further off. Ice breaks and cuts for 12. Roots hold him to less than half the way.
+- **It sends back** shots and bombs, but not what runs along the ground. It clears smoke, breaks pots and swings a puppet on its strings into whoever is behind it.
+- **Foes never walk into spikes by themselves** (`Enemy.edgeAhead`); before this they could step into a shallow pit unharmed.
+- `bash cine/wind.sh` checks every foe, the pits, walls and the odd cases in a few seconds.
 
 ### Casting with the hands (`src/skills/cast.ts`, `src/skills/fireball.ts`, `src/character/mudra.ts`)
 - **Both hands are free.** The sword is put away first at three times the usual speed (`handsFree`), and drawn again afterwards if it had been out. With it already at the belt the cast is 7 frames shorter.
@@ -472,6 +507,53 @@ The flat court stays the testing ground. This is the first level about going up:
 - **Backdrop:** three distances of trunks, each painted once onto a strip that repeats sideways and is only as tall as that distance ever shows. Far strips move least, so theirs are shortest. Mist lies between them. Light shafts from the canopy grow stronger the higher he climbs; fireflies gather near the dim floor. The whole sky goes from crown light to green dusk with the camera's height.
 - **Tiles:** stone is darker and greener, with moss on the rim and fern leaves on top. A one-way tile is a length of branch: bark, a stub, a twig and a spray of leaves at each free end, and creepers under it. Nothing on the top line grows tall enough to hide a foot. Creepers hang under stone too, in place of the temple's lamps.
 
+## Castle Keep (`src/level/castle.ts`): the climb taken indoors
+Five storeys of one old hill fort at night, 80 x 80 tiles, each crossed from end to end. The stair between two storeys has fallen, so the way up is over what is left of it. Names and signs are plain placeholders; it has no story yet.
+
+- **Route:** Gate Hall (floor row 76, left to right) → Armoury (63, right to left) → Hall of Lamps (50, left to right, on beams over a pit of spears) → Upper Gallery (35, right to left) → Throne Room (22, the Dvarapala before the dais).
+- **Measured** as the canopy is: no step of the way up rises more than 3. A full running jump just clears the first pit; the second jump makes it easy.
+- **Relics:** along the Gate Hall's rafters; on the hook's beam; over the lamps; up the kick shaft; in the throne room's roof.
+- **Rest fires:** one in every storey but the Armoury, the last just inside the Throne Room.
+- **The look (`src/render/castleArt.ts`, `LevelRenderer` with `theme: 'castle'`):** each storey has its own wall of two bays, painted once and laid in turn (`Storey` in the level: ceiling, floor, kind). It moves with the level; its windows are cut right through to a night sky that moves slowly behind. Torches, lamps, and dust in the moonlight are live. A one-way tile is a timber hung on chains from whatever is above it, or let into a wall.
+- **Who is where:** each storey brings one new small foe (see 'The small ones'): bats over a man with his back turned and a thief by the stair in the Gate Hall, scorpions in the Armoury, a bombardier across the pit in the Hall of Lamps, a puppet hung between two men in the Upper Gallery, puppets and bombs with the soldiers in the Throne Room. 29 foes in all. Foes out of view are not drawn (`World.draw`).
+- **Check:** `bash cine/run.sh castlecheck route` jumps every step and every relic with the real hero; `foes` checks footing; `map`, `views` and `cost` draw and time it.
+
+## The Battlefield (`src/level/field.ts`, `src/battle/`): a prototype
+Asked for as "horizontal, not vertical, and a battle, with allied troops". 270 columns long, a few small steps, nothing to climb. What changes along the way is what the battle asks: break a line, cross open ground, guard something slow. Every stretch ends in a duel.
+
+**Two sides** (`battle/sides.ts`). Every soldier was written to fight the hero: he looks at `w.player`. In a battle each has a `mark`; if it is another soldier, then for his turn `w.player` *is* that man (a `Mark`) and `w.enemies` are his own comrades. So any foe can fight on either side with all he can do. Nothing of such a fight stops the clock, shakes the picture much, pays chakra or gold, or counts as the hero's.
+- What an ally swings is a hitbox of team `melee`: only the enemy feels it. An enemy's blow hits the man he is fighting *and* the hero if he stands in it: a blow that can be seen can always be deflected.
+- **The hero decides it.** Soldiers do half damage to each other and turn 45% of blows. With the hero within 170 px, his men do not finish a foe: they break his stance and leave him open for a deathblow.
+- **Who fights whom** (`Battle.pair`, six times a second). Two may come for the hero, plus any he has struck, the bombardiers and the commander. The rest pair off with his men. Turns to strike are taken per target, not per field.
+- `order`: a column he has been told to go to. Allies use it to keep station round the hero, the ram's crew to push, the wall's men to jump down.
+
+**The course of it** (`battle/battle.ts`): a list of beats, each with a column where it opens and its waves, or a champion. A beat won stays won. Dying or resting sets up the current beat again.
+
+After the first playtest ("very crowded") there are 2 men and a flag instead of 5, waves of 2 or 3 instead of 4 or 5, and other men's fights drift at least 175 px away from the hero (`clearance`). At most 7 fighters are on screen, both sides together. The crowd is in the background now.
+
+| Beat | Opens | What it asks |
+|---|---|---|
+| Open Field | col 34 | 7 men in 3 waves |
+| **Maha Gadadhar** | 71, ring 66-90 | The mace. His leap is the thing to learn: jump the wave when he lands |
+| Arrow Ground | 96 | 4 men, and a volley about every 6 s: 84 frames' warning, 236 px wide, one wound of 12 however many arrows hit |
+| **Pattadhar** | 139, ring 134-158 | Two gauntlet swords: a rhythm of right, left, both. The wheel: five spins 18 frames apart |
+| Palisade | 167 | The ram: only moves with men on it and no foe within 130 px. 4 blows crack the gate |
+| **Gajraj** | at once, ring 164-188 | The elephant that breaks the gate from the other side |
+| Enemy Camp | 204 | 5 men in 2 waves |
+| **Senapati** | 241, ring 236-260 | The commander, two deathblows. In the second life his archers shoot when he drops his sword |
+
+**A champion's stretch** (`battle/entrance.ts`, `battle/arena.ts`, `enemies/champion.ts`).
+- *Entrance*, 4 to 6 s, the first time only; holding dash for half a second skips it. Three of his men are ahead; the champion throws all three (`Enemy.hurl`), the rest run. The hero's buttons are off and he cannot be hurt. Each entrance shows the moves that matter in the fight: the leap, the wheel, the charge and the tusks, the three-cut string.
+- *Ring*: wreckage burns at both ends, 24 columns apart. Nobody else is inside. The picture keeps to it.
+- *After*: the fires go out and his men come running back. A retry goes straight to the fight.
+- *Gajraj* needs room to charge: stay within 160 px and it rears up and stomps instead. *It is not killed.* The last blow is for the driver; the elephant gets up and walks home (`spared`).
+
+**Balance sheet.** Allies: Padati or Dhalait at 1.35 x health; a fallen one is replaced after 3.5 s. The champions are in the boss ledger below. A scripted fighter (guards 3 blows in 4 in the open, "good" in the rings) wins the whole field in 4 to 5 minutes with 0 or 1 deaths. Not yet tuned by a real player.
+
+**The look** (`render/fieldArt.ts`). Sunset through smoke; four distances of army, the nearer two a flip-book of three drawings; elephants, tents, a fort. Our side sea green and white, theirs dark red, down to the flags. Soldiers not fighting the hero keep each drawing for three frames (`battle/sketch.ts`): a dozen men cost about what the castle does.
+
+**Checks:** `bash cine/field.sh` (whole battles), `bash cine/duels.sh scene close film` (entrances, rules, pictures), `bash cine/bots.sh 6` (the balance measure); more pictures with `bash cine/run.sh fieldcheck moments` or `views 24,50,84`.
+
 ### Pran, gold and relics (`src/level/loot.ts`)
 - **Purse** (on `World`, kept across `World.load`):
   - pran and gold;
@@ -606,6 +688,7 @@ Every boss and every level gets an entry here when it's built. The fight is won 
 - **Vitality is not the way to kill him.** Chipping it slows his posture recovery (`postureRegen × (0.3 + 0.7 × vitality)`), and only when it's empty does it open a deathblow.
 - **Bosses need two deathblows.**
 - **The main dial is his posture recovery.** Set it too high and the fight is hopeless; too low and he's a punching bag.
+- **The wind is no way to beat a boss:** 4 health and 8 posture for 30 chakra, no stagger, and no boss can be pushed into a pit. It buys room, nothing else.
 - **Spells, tools and flasks count too.** A fireball does 40, a fire pot 50, and the flask heals half Sen's health, three of them per rest.
 - **Later bosses expect more flasks.** Their numbers go up as the player's flask count does.
 
@@ -627,6 +710,10 @@ It attacks when he's open and backs off to drink at half health. A human master 
 |---|---|---|---|---|---|---|---|---|---|---|
 | **Vrika** (first boss) | 3 | 420 per phase, takes 45% | 330 | 26 (phase 2: 28.6) | 30 f | 0.55 | 11–30, most 14 | wins 10/10, ~50 s, 0 flasks | wins 10/10, ~65–80 s, ~0.6–1.5 flasks, ~60–105 damage taken | wins 4–7 of 10, ~85–95 s, ~2.8 flasks, ~220 damage taken; every loss in phase 2 |
 | **Meghanada** (spear boss) | 3 | 420 per phase, takes 45% | 380 | 15 (phase 2: 16.5) | 60 f | 0.55 | 12–28, most 14; a grab 33 | wins 10/10, ~47 s, 0 flasks | wins 9–10 of 10, ~60–77 s, ~0.3–0.9 flasks, ~40–80 damage taken | wins 4–6 of 10, ~80–100 s, ~2.5 flasks, ~190–210 damage taken; nearly every loss in phase 2 |
+| **Maha Gadadhar** (field 1) | 1 | 400, takes 36% | 380 | 14 | 50 f | 1 | 24-34 | wins 6/6, 18 s, 0 | 6/6, 18 s, ~17 damage | 4/6, 20 s, ~60 damage |
+| **Pattadhar** (field 2) | 1 | 400, takes 36% | 430 | 18 | 45 f | 0.8 | 10-24 | wins 6/6, 22 s, 0 | 6/6, 24 s, ~15 damage | 6/6, 30 s, 0.8 flasks, ~70 damage |
+| **Gajraj** (field 3) | 1-2 | 500, takes 36% | 480 | 11 | 70 f | never guards | 20-28 | wins 6/6, 22 s, 0 | 6/6, 22 s, ~25 damage | 6/6, 28 s, 1.2 flasks, ~100 damage |
+| **Senapati** (field 4, two deathblows) | 2-3 | 400 per life, takes 40% | 330 | 15 (second: 16.5) | 50 f | 0.7 | 14-24 | wins 6/6, 39 s, 0 | 6/6, 39 s, 0.2 flasks | 6/6, 45 s, 1.3 flasks, ~90 damage |
 | Kagerō (mini-boss) | 3 | 240, takes 40%, keeps resistance in stagger | 230 | 21 | 50 f | 1 | 16–26 | ~30 s flawless | ~60 s, about three health bars | not measured |
 | Dvarapala (level guard, one deathblow) | 1–2 | 180, takes half | 115 | 15 | 50 f | 1 | 14–24 | not measured | not measured | not measured |
 
@@ -669,6 +756,58 @@ The first level, from before the change of setting. Not reachable in the game.
    - The roar at 50% starts phase 2, which adds red thrusts and shockwaves you jump over.
    - 4 perfect parries break its guard.
    - Two hook rings hang over the arena's platforms. From a platform, or from the top of a jump, hook up to get above a shockwave.
+
+## People and talking (`src/npc/`, `src/story/`, `src/ui/talkBox.ts`)
+Walk up to someone and press **Up** (W, the stick, or the Up button on touch). The hero walks to a polite distance and puts his sword away, the camera comes in, and the fight stands still.
+- **In the window:** attack or jump shows the whole line, then goes on. Up/down chooses an answer, attack or jump gives it, dash or pause leaves. A click or a tap on an answer gives it too.
+- **You can't talk while hunted.** The hero refuses, so a conversation never starts in the middle of a fight.
+- **Reading comes first:** answers appear only once the line is out, and a press that finishes the line never picks an answer.
+- **They notice things.** Each opening may have a `when` (he died, he is hurt, he won) or be said `once`. The first that fits is used. What was already said is kept in the browser.
+- **To add someone:**
+  1. a script in `src/story/` (`Script` in `talk.ts`: openings, parts, answers; `{attack}` becomes the player's button and `*words*` are red);
+  2. a look (see `guruLook.ts`) and a line in `people.ts`;
+  3. `npcs: [{ id, x, y }]` in the level.
+- **The guru's words, name and look are placeholders.** The story is not written here.
+- **New people go in the jungle first** (`src/level/jungle.ts`), and from there to their own level.
+
+### Ashtavakra (`src/npc/ashtavakraLook.ts`, `src/story/ashtavakra.ts`)
+- **Who:** the sage of the Mahabharata's Vana Parva and of the Ashtavakra Gita. The name means bent in eight places. Tellings differ on which; the drawing uses feet, knees and hands (two each), chest and neck.
+- **Look:** thin, sun-brown, matted hair tied up with a string of seeds, ash on the brow, ochre cloth, the sacred thread. He leans on a stick as crooked as he is. No old picture of him survives, so the look is ours. The bends are never the joke, and the face is the calmest in the game.
+- **Movement:** he breathes on the stick; while he speaks one hand leaves it for the teaching gesture (thumb to first finger); left alone, he closes his eyes. Nothing startles him (`serene`).
+- **What he says:** the Ashtavakra Gita in new, plain words, with the verse noted beside each part: the witness (1.3-7), bound or free as one thinks (1.11), the rope taken for a snake (1.10), the sea and its waves (7.1-3), "I did this" as a snake bite (1.8), poison and nectar (1.2), the sky in a crooked pot (1.20), forget it all (16.1, once the main six are heard). He notices a death, a wound and a win.
+- **Open:** why he is in the game. That is the story's to say.
+
+## The testing ground (`src/level/jungle.ts`, `src/render/grove.ts`)
+78 columns, flat. **Left, the hermitage:** the guru, a leaf hut, Ashtavakra by the banyan, the fire. **Right, past the gate, the training ground:** red earth, wrestlers' poles, a weapon rack, straw men.
+- **The thorn pit** at the far right (`src/render/pit.ts`), four columns wide, marked with red rags: for trying anything that pushes. It costs the hero 15 health and puts him back; a running jump clears it. Foes' ground (`yard`) ends at its edge.
+- **The war drum** (Up) asks who should come: soldiers, small creatures, champions, bosses, a post, or all in waves. The list is `src/level/foes.ts`; a new foe added there is on the drum and in the F2 panel. The old lab's foes are only in the panel.
+- **Nobody comes unasked,** and foes never pass the gate. Outside it he cannot be hurt, and a little over a second after he walks out they go home (`World.truce`, `keepYard`). If he dies, his foe waits for him in the yard.
+- `bash cine/jungle.sh` checks all of it in a few seconds: every line fits its window, every part can be reached, every foe comes and stays inside, the gate rules. `bash cine/run.sh sage` draws Ashtavakra close up.
+
+## Lessons (`src/lesson/`, `src/story/lessons.ts`, `src/ui/lessonBox.ts`)
+The guru teaches by making the player do it. Ask him for the sword or for spells, and his student (a Padati in the guru's colours, or a Dhalait) steps into the arena.
+- **First a card, then the fight.** Before each move everything stands still and a card comes up in the lower half of the screen: the move being made, over and over, with its button lighting up at the moment it is pressed; what to do; what it is for. Jump, attack or a tap puts it away when it is understood, dash skips the move. A press in its first half second is ignored, since it was meant for the fight.
+- **The picture is the game** (`src/lesson/demo.ts`): a small world of its own, where the hero being played does the move with borrowed buttons (`input.lend`). It cannot go out of date, and it slows for the blow that has to be deflected.
+- **The course:** land 3 cuts, block 2 blows, deflect 3, break his stance and finish him, split a shield with a thrust. The deflect, the finish, the shield and the spells can each be taken alone.
+- **In the fight nobody reads.** One short line under the fighters' feet with a marigold for each time it was done; signs over the hero's head (the button, tap or hold, a bar that fills for the thrust, an arrow when he is too far); and two words when it goes wrong: too early, too late. The teacher speaks only once a move is done.
+- **Help with the deflect:** a ring closes on the button, and the first blow slows down just before it lands. After one success the blows come at full speed. Two misses in a row and the slowing is back.
+- **Why so:** after the Nioh 3 demo, Team Ninja's feedback report planned the same: tutorials moved out of the fighting, less time on screen for those in it, larger text, and messages put away with a button. https://teamninja-studio.com/nioh3/uk/feedback.html
+- **Nobody can lose.** Health never falls below 45 and fills again, the student gets up from his deathblow, and a slow player is waited for. The enemy waves stop, and go on afterwards.
+- **Talk to the guru in the middle** (Up) to go on, see the card again, skip the part, or stop.
+- **The student does not come to the cot.** If the hero is driven back there, he stops swinging, and the line and an arrow say to step up to him.
+- **To add a lesson:** a `Step` in `lessons.ts` (its card, what counts, how often, which partner) and a `Scene` in `demo.ts` for its picture. Things that can count are the `Note`s in `lesson.ts`; tell the lesson about a new one with `w.lesson?.note(...)` where it happens.
+- `bash cine/lessons.sh` plays every lesson with the buttons, well and badly, in about 15 seconds.
+
+A press made during a swing now always asks for the next cut. Before, a mashed button could turn the third cut into a thrust, because "held" was only looked at on one frame.
+
+## Filming (`cine/`)
+The real game runs without a browser, plays scripted shots, and is drawn frame by frame into a video. It has its own `package.json` (`cd cine && npm install`; ffmpeg must be on the PATH). The game itself needs none of it.
+- `npm run trailer` makes everything: about 6 minutes. `node cine/make.mjs film b1 c2` films only those shots again; `node cine/make.mjs join` redoes the sound and the joining. The result is `cine/out/ink-and-ember-trailer.mp4` and a smaller 720p copy.
+- `cine/shots.ts` is the shot list: place, foe, seed, first step, what is pressed, speed, camera and words. Music is 100 beats a minute and cuts fall on the beat (0.6 s).
+- `bash cine/sheets.sh b1 c2` pictures shots as contact sheets in a few seconds. Always look at these before filming.
+- **Real fights, not staged ones.** The director plays the shot, sees which blows land, and plays it again with the right answer just before each. The same seed always gives the same fight; `scan.ts` lists what happens seed by seed, to choose the best take.
+- `cine/score.ts` is the music, made in code, so there is nothing to license. It asks where shots begin, so it follows the cut. `cine/sound.ts` plays the game's own sounds where they happened.
+- `cine/talkcheck.ts` tests a whole conversation; `cine/strip.ts` pictures an animation frame by frame.
 
 ## Known limits
 - **Controllers** (`src/core/gamepad.ts`, `src/ui/padSetup.ts`): the Gamepad API. The pad in use is the one last pressed. Pads without the browser's standard mapping start from the common DirectInput order, and any pad can be given its own buttons, saved by its id. They are read on every drawn frame as well as every step, so a quick tap in slow motion is not lost. Not yet tested here with a real controller; F1 shows raw buttons and axes.

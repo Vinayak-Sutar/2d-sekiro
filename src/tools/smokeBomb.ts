@@ -1,4 +1,4 @@
-import { TAU, approach, clamp, easeInOut, easeOutCubic, rand } from '../core/math';
+import { Rect, TAU, approach, clamp, easeInOut, easeOutCubic, rand } from '../core/math';
 import { sfx } from '../core/audio';
 import { input } from '../core/input';
 import { Key, drawing } from '../enemies/keyed';
@@ -92,6 +92,8 @@ export class Smoke implements Actor {
     this.over = this.t >= LIFE;
     return !this.over;
   }
+  /** The wind takes it apart. */
+  gust(_w: World, box: Rect, dir: number) { if (box.x + box.w > this.x - RADIUS && box.x < this.x + RADIUS && Math.abs(box.y + box.h - this.y) < 90) { this.t = Math.max(this.t, LIFE - 60); this.x += dir * 4; } }
   draw() { /* painted as two effects, so that the bank is behind the foes as well as behind him */ }
 
   /** The bank stands behind everyone. In front of them there is only a thin veil: you can always see who is where; it is they who can't. */

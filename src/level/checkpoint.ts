@@ -25,7 +25,7 @@ export class RestFire {
   update(w: World) {
     this.t += 1 / 60;
     this.k += ((this.lit ? 1 : 0.34) - this.k) * 0.05;
-    this.near1 = approach(this.near1, this.near(w.player) && w.player.state === 'normal' && !w.hunted ? 1 : 0, 0.08);
+    this.near1 = approach(this.near1, this.near(w.player) && w.player.state === 'normal' && !w.hunted && !w.talk && !w.npcs.some((n) => n.near(w.player)) ? 1 : 0, 0.08);
     if (Math.random() < 0.16 * this.k) w.particles.embers(this.x, this.y - 16, 1, '#ffb066', 22);
   }
 

@@ -8,7 +8,7 @@ import type { Effect } from '../render/fx';
 import { drawBreath, glow } from '../render/fire';
 import { AGNEYASTRA, drawSyllable } from '../render/script';
 import { Pose, solve } from '../player/monkeyRig';
-import { begin, lips, now, reach, seg } from './cast';
+import { begin, lips, now, pay, reach, seg } from './cast';
 import { registerSkill } from './registry';
 import type { SkillDef } from './skill';
 import type { Player } from '../player/player';
@@ -165,7 +165,7 @@ const def: SkillDef = {
     }
     if (c === BLOW) sfx.play('fireBlow');
     if (c === LAUNCH) {
-      p.chakra = Math.max(0, p.chakra - this.cost);
+      pay(p, this);
       const x = m.x + p.facing * 24, ground = p.y + p.h;
       const ball = new Projectile('fireball', x, m.y, p.facing * 300, 0, 'player', 48, p, 7, 150);
       ball.gy = ground;

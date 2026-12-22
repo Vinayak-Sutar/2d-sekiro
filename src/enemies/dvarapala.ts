@@ -140,32 +140,37 @@ const LUNGI = '#27304a', LUNGI_FAR = '#181e31', LUNGI_SHADE = '#151a2b';
 const SASH = '#9c2f1f', SASH_SHADE = '#631b12';
 
 export class Dvarapala extends Enemy {
-  private gait = new Gait();
-  private plant = new Plant();
-  private pose: Pose = IDLE;
-  private joints: Joints = solve(IDLE);
-  private from: Pose = IDLE;
-  private blend = 99;
-  private blendLen = 7;
-  private key = '';
-  private clock = 0;
-  private drawnFacing = 1;
+  protected gait = new Gait();
+  /** his blows, and the strings he makes of them */
+  protected book: Record<string, Blow> = BLOWS;
+  protected strings: { blows: string[]; near: number; far: number }[] = STRINGS;
+  protected plant = new Plant();
+  protected pose: Pose = IDLE;
+  protected joints: Joints = solve(IDLE);
+  protected from: Pose = IDLE;
+  protected blend = 99;
+  protected blendLen = 7;
+  protected key = '';
+  protected clock = 0;
+  protected drawnFacing = 1;
   /** which leg is in front: kept through a string so his feet never swap */
-  private lead = true;
+  protected lead = true;
 
-  private string: BlowName[] = [];
-  private idx = 0;
+  protected string: string[] = [];
+  protected idx = 0;
+  /** how far off someone may be for the string to go on */
+  protected follow = 130;
   /** extra frames he holds the drawn blade before the foot lifts */
-  private hold = 0;
-  private cd = 40;
-  private circle = 0;
-  private last = -1;
+  protected hold = 0;
+  protected cd = 40;
+  protected circle = 0;
+  protected last = -1;
   /** his blade has just met hers or his: knocked back a little, then on he goes */
-  private jolt = 0;
+  protected jolt = 0;
 
-  private far = new RimLayer();
-  private body = new RimLayer();
-  private front = new RimLayer();
+  protected far = new RimLayer();
+  protected body = new RimLayer();
+  protected front = new RimLayer();
 
   constructor(x: number, y: number) {
     super(x, y, 24, 54, 180);
@@ -202,33 +207,33 @@ export class Dvarapala extends Enemy {
   }
 
   // ───────────────────────────────────────────── deciding
-  private begin(w: World, blows: BlowName[]) {
+  protected begin(w: World, blows: string[]) {
     this.string = blows;
     this.idx = 0;
     this.facePlayer(w);
     this.lead = this.joints.anF.x >= this.joints.anB.x;
     this.blow();
   }
-  private blow() {
+  protected blow() {
     const name = this.string[this.idx];
     // the pause before a heavy cut is his to choose: never press on the count, press on the foot
     this.hold = name === 'cleave' ? [0, 0, 14, 26][Math.floor(Math.random() * 4)] : name === 'thrust' && Math.random() < 0.4 ? 12 : 0;
     this.newAttack();
     this.setState('blow');
   }
-  private get current(): Blow { return BLOWS[this.string[this.idx]] ?? BLOWS.side; }
+  protected get current(): Blow { return this.book[this.string[this.idx]] ?? BLOWS.side; }
   /** Frames into the blow as it is drawn: the hold is spent just before the foot lifts. */
-  private timeline(t = this.t): number {
+  protected timeline(t = this.t): number {
     const still = this.current.hit - STEP;
     return t <= still ? t : Math.max(still, t - this.hold);
   }
 
-  private choose(w: World): BlowName[] {
+  protected choose(w: World): string[] {
     const far = this.distX(w) > 105;
-    const opts = STRINGS.map((s, i) => ({ i, weight: (far ? s.far : s.near) * (i === this.last ? 0.4 : 1) }));
+    const opts = this.strings.map((s, i) => ({ i, weight: (far ? s.far : s.near) * (i === this.last ? 0.4 : 1) }));
     let r = Math.random() * opts.reduce((a, o) => a + o.weight, 0);
-    for (const o of opts) if ((r -= o.weight) <= 0) { this.last = o.i; return STRINGS[o.i].blows; }
-    return STRINGS[0].blows;
+    for (const o of opts) if ((r -= o.weight) <= 0) { this.last = o.i; return this.strings[o.i].blows; }
+    return this.strings[0].blows;
   }
 
   update(w: World) {
@@ -263,7 +268,7 @@ export class Dvarapala extends Enemy {
     }
   }
 
-  private strike(w: World) {
+  protected strike(w: World) {
     const b = this.current, t = this.timeline(), still = b.hit - STEP;
     const moved = t !== this.timeline(this.t - 1); // (false while he holds)
     this.vx = 0;
@@ -290,14 +295,16 @@ export class Dvarapala extends Enemy {
     const more = this.idx < this.string.length - 1;
     // he does not swing on at empty air: if you have gone, the string ends
     if (more && t >= b.next) {
-      if (this.distX(w) < 130 && w.player.state !== 'dead') { this.idx++; this.facePlayer(w); this.blow(); return; }
+      if (this.distX(w) < this.follow && w.player.state !== 'dead') { this.idx++; this.facePlayer(w); this.blow(); return; }
       this.string = this.string.slice(0, this.idx + 1);
     }
     if (t >= b.end) { this.cd = Math.round(rand(26, 64)); this.setState('stance'); }
   }
 
+  /** how he stands in a state only his kind has */
+  protected own(_s: string): Pose | null { return null; }
   // ───────────────────────────────────────────── moving
-  private animate() {
+  protected animate() {
     this.clock++;
     this.jolt *= 0.84;
     const s = this.dead ? 'dead' : this.mien, sl = !this.dead && this.slain?.kill.foe ? this.slain : null, held = !this.dead && (this.seized > 0 || !!this.slain);
@@ -312,7 +319,7 @@ export class Dvarapala extends Enemy {
     let target: Pose;
     if (afoot) {
       target = this.gait.update({
-        cx: this.cx / SCALE, vx: (this.x - this.px) / DT / SCALE, facing: this.facing, dt: DT, time: this.clock / 60,
+        cx: this.cx / this.killScale, vx: (this.x - this.px) / DT / this.killScale, facing: this.facing, dt: DT, time: this.clock / 60,
         ready: s === 'stance' ? 1 : 0, sneaking: false, crouching: false,
       }, this.joints);
       // the gait carries a blade behind it; he carries his in front, in both hands, once there is someone to face
@@ -324,7 +331,7 @@ export class Dvarapala extends Enemy {
       this.gait.release();
       target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : s === 'dead' ? FALLEN[this.fell ?? 'face'] : held ? drawing([SEIZED], 0, this.lead)
         : s === 'blow' ? drawing(this.current.keys, this.timeline(), this.lead)
-        : s === 'guard' ? drawing([BLOCK], 0, this.lead) : s === 'stagger' ? drawing([REEL], 0, this.lead) : drawing([BROKEN], 0, this.lead);
+        : s === 'guard' ? drawing([BLOCK], 0, this.lead) : s === 'stagger' ? drawing([REEL], 0, this.lead) : this.own(s) ?? drawing([BROKEN], 0, this.lead);
     }
     this.blend++;
     const k = clamp(this.blend / this.blendLen, 0, 1);
@@ -333,7 +340,7 @@ export class Dvarapala extends Enemy {
     out.ground = false; out.roll = 1;
     if (afoot) this.gait.resolve(out);
     // the back foot stays where it stood and pushes; the front one is the signal, so it is left exactly as drawn
-    if (s === 'blow' && !held) this.plant.update(out, this.joints, this.cx / SCALE, this.facing, (this.px + this.w / 2) / SCALE, this.drawnFacing, { free: this.lead ? 0 : 1 });
+    if (s === 'blow' && !held) this.plant.update(out, this.joints, this.cx / this.killScale, this.facing, (this.px + this.w / 2) / this.killScale, this.drawnFacing, { free: this.lead ? 0 : 1 });
     else this.plant.release();
     this.drawnFacing = this.facing;
     this.pose = out;
@@ -341,13 +348,16 @@ export class Dvarapala extends Enemy {
   }
 
   // ───────────────────────────────────────────── drawing
+  /** armour over his body and on his near shoulder: a champion's (nothing here) */
+  protected mail(_g: CanvasRenderingContext2D, _j: Joints, _tone: (c: string) => string, _detail: boolean) { /* bare */ }
+  protected pauldron(_g: CanvasRenderingContext2D, _j: Joints, _tone: (c: string) => string, _detail: boolean) { /* bare */ }
   drawBody(ctx: CanvasRenderingContext2D, fx: number, fy: number, c: Col) {
     const j = this.joints, ps = this.pose;
     const probe = c('#123456'), flat = probe === '#123456' ? null : probe;
     const local = (g: CanvasRenderingContext2D, fn: () => void) => {
       g.save();
       g.translate(fx, fy);
-      g.scale(this.facing * SCALE, SCALE);
+      g.scale(this.facing * this.killScale, this.killScale);
       fn();
       g.restore();
     };
@@ -390,6 +400,7 @@ export class Dvarapala extends Enemy {
         P(chest, fUp, -5.2, uUp, -2.6), P(spine, fLow, -3.6, uLow, -0.2),
       ], 1));
       polyFill(g, apron, tone(LUNGI));
+      this.mail(g, j, tone, false);
       this.head(g, j, tone, false);
     }), flat, rim, 0.46, 'rgba(60,60,100,0.25)');
     if (!flat) local(ctx, () => {
@@ -408,6 +419,7 @@ export class Dvarapala extends Enemy {
       line(ctx, [P(neck, fUp, -2.6, uUp, 0.0), P(neck, fUp, 0.4, uUp, -1.4), P(neck, fUp, 2.6, uUp, -0.2)], GOLD_TRIM, 1.3);
       for (let i = 0; i <= 5; i++) { const q = mid(P(neck, fUp, 2.8, uUp, -1.0), P(spine, fLow, 3.6, uLow, 1.6), i / 5); fillWith(ctx, i % 2 ? '#3b1f16' : '#5d3020', () => circle(ctx, q.x, q.y, 0.85)); }
       for (const [k, a] of [[j.knF, j.anF], [j.knB, j.anB]]) { const d = norm(vsub(a, k)), n = { x: -d.y, y: d.x }, q = mid(k, a, 0.86); line(ctx, [vadd(q, vmul(n, 2)), vadd(q, vmul(n, -2))], k === j.knF ? GOLD_TRIM : GOLD_DARK, 1.5); }
+      this.mail(ctx, j, (k) => k, true);
       this.head(ctx, j, (k) => k, true);
     });
 
@@ -417,6 +429,7 @@ export class Dvarapala extends Enemy {
       if (ps.two > 0.5) fillWith(g, tone(SKIN_FAR), () => circle(g, j.haB.x, j.haB.y, 1.8));
       arm(g, tone(SKIN), j.shF, j.elF, j.haF);
       cuff(g, tone(GOLD_TRIM), j.elF, j.haF);
+      this.pauldron(g, j, tone, false);
     }), flat, rim, 0.42, null);
     if (!flat) local(ctx, () => {
       // a brass plate on the shoulder, an armlet, the ridges of the cuff
@@ -426,11 +439,12 @@ export class Dvarapala extends Enemy {
       const q = mid(j.shF, j.elF, 0.62); line(ctx, [vadd(q, vmul(n, 2.5)), vadd(q, vmul(n, -2.5))], GOLD_TRIM, 0.9);
       const d = norm(vsub(j.haF, j.elF)), m = { x: -d.y, y: d.x };
       for (const k of [0.5, 0.66]) { const r = mid(j.elF, j.haF, k); line(ctx, [vadd(r, vmul(m, 2.2)), vadd(r, vmul(m, -2.2))], GOLD_DARK, 0.5); }
+      this.pauldron(ctx, j, (q) => q, true);
     });
   }
 
   /** The mask and the tall crown. `detail` paints what lies on top of the plain shapes. */
-  private head(g: CanvasRenderingContext2D, j: Joints, tone: (c: string) => string, detail: boolean) {
+  protected head(g: CanvasRenderingContext2D, j: Joints, tone: (c: string) => string, detail: boolean) {
     if (!detail) fillWith(g, tone(SKIN_SHADE), () => capsule(g, vadd(j.neck, vmul(j.uUp, -1.4)), vadd(j.head, vmul(j.uUp, -0.8)), 3.0, 2.5));
     g.save();
     g.translate(j.head.x, j.head.y);
@@ -466,7 +480,7 @@ export class Dvarapala extends Enemy {
   }
 
   /** Straight, broad, double-edged, wider toward a blunt point; a disc pommel with a spike. */
-  private khanda(g: CanvasRenderingContext2D, j: Joints, flat: string | null) {
+  protected khanda(g: CanvasRenderingContext2D, j: Joints, flat: string | null) {
     const v = vsub(j.swordTip, j.swordBase), L = Math.hypot(v.x, v.y) || 1, d = { x: v.x / L, y: v.y / L }, n = { x: -d.y, y: d.x };
     const at = (l: number, w: number) => vadd(vadd(j.swordBase, vmul(d, l)), vmul(n, w));
     const col = (c: string) => flat ?? c;

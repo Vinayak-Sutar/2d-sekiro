@@ -43,12 +43,14 @@ export function enemyHitsPlayer(w: World, hb: Hitbox): DefenseResult {
 /** Sen's attack touches an enemy. */
 export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
   const p = w.player;
+  e.credit = true;
   const res = e.receiveHit(hb, w);
   const c = e.center();
   const dir = Math.sign(c.x - hb.srcX) || p.facing;
   const heavy = hb.kind === 'heavy' || hb.kind === 'ripple' || hb.damage >= 20;
 
   if (res === 'hit') {
+    w.lesson?.note('hit', w);
     w.time.stop(hb.hitstop);
     w.camera.addTrauma(hb.shake);
     const hx = c.x - dir * 4 + rand(-3, 3), hy = c.y + rand(-6, 6);

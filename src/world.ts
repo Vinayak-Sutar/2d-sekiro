@@ -9,7 +9,7 @@ import { Hitbox } from './combat/hitbox';
 import { TimeCtl } from './combat/hitstop';
 import { enemyHitsPlayer, playerHitsEnemy } from './combat/damage';
 import { Particles } from './render/particles';
-import { Effect, Ring } from './render/fx';
+import { Effect, Ring, TextPop } from './render/fx';
 import { setBoil } from './render/inkBrush';
 import { LevelRenderer } from './render/levelRenderer';
 import type { StageArt } from './render/stage';
@@ -25,6 +25,16 @@ import { Anchor, anchorState } from './player/grapple';
 import { spawnEntity } from './level/spawner';
 import { Loot, Purse } from './level/loot';
 import { CanopyBack } from './render/canopyArt';
+import { CastleBack } from './render/castleArt';
+import { FieldBack } from './render/fieldArt';
+import { Battle } from './battle/battle';
+import { drawSoldier } from './battle/sketch';
+import { Npc } from './npc/npc';
+import { PEOPLE } from './npc/people';
+import { Talk } from './npc/talk';
+import { drawLessonCue } from './ui/lessonBox';
+import { Lesson } from './lesson/lesson';
+import { COURSES } from './story/lessons';
 
 export const DT = 1 / 60;
 
@@ -34,16 +44,26 @@ export interface Actor {
   draw(ctx: CanvasRenderingContext2D): void;
   /** smoke: nothing can be seen through this circle */
   veil?: { x: number; y: number; r: number };
+  /** the wind passes through this box */
+  gust?(w: World, box: Rect, dir: number): void;
 }
 
 /** What is painted behind a level that is not a stage. */
-export interface Backdrop { drawBack(ctx: CanvasRenderingContext2D, cam: Camera, viewW: number, viewH: number, dt: number): void }
+export interface Backdrop { drawBack(ctx: CanvasRenderingContext2D, cam: Camera, viewW: number, viewH: number, dt: number): void;
+  /** a wall close behind him, moving with the level: drawn in the level's own space, before its tiles */
+  drawWall?(ctx: CanvasRenderingContext2D, v: Rect, zoom: number): void;
+}
 
 export class World {
   level!: LevelDef;
   map!: TileMap;
   player: Player;
   enemies: Enemy[] = [];
+  /** a battle (src/battle): the men on his side, and what runs it */
+  allies: Enemy[] = [];
+  battle: Battle | null = null;
+  /** the ally whose turn it is: what he swings is meant for soldiers only */
+  swinging: Enemy | null = null;
   projectiles: Projectile[] = [];
   actors: Actor[] = [];
   fx: Effect[] = [];
@@ -61,6 +81,8 @@ export class World {
   loot!: Loot;
   /** title screen: the place without the people */
   bare = false;
+  /** filming: no bars or marks over anyone's head */
+  clean = false;
   private quietT = 0;
   /** which of the arena's waves is being fought */
   private wave = 0;
@@ -69,6 +91,12 @@ export class World {
   /** foes put here by hand; those still standing when the player dies are put back */
   private bench: { s: EntitySpawn; e: Enemy }[] = [];
   shrines!: RestFire[];
+  /** people, the conversation being had with one of them, and what they may have heard about him */
+  npcs: Npc[] = [];
+  talk: Talk | null = null;
+  /** being taught something by one of them (src/lesson) */
+  lesson: Lesson | null = null;
+  readonly tally = { deaths: 0, wins: 0 };
   anchors!: Anchor[];
   private hookLook = 0;
   checkpoint!: Vec;
@@ -97,21 +125,26 @@ export class World {
 
   /** Put him in this level, at its start, with everything in it new. What he carries (the purse) he keeps. */
   load(level: LevelDef) {
+    if (level.yard || this.level?.yard) this.dev.waves = !level.yard; // (in a training ground no one comes until the drum is beaten)
     this.level = level;
     this.map = level.map;
-    this.levelR = new LevelRenderer(this.map, level.theme ?? 'temple');
+    this.levelR = new LevelRenderer(this.map, level.theme ?? 'temple', level.hide);
     this.stage = null;
-    this.back = !level.stage && level.theme === 'jungle' ? new CanopyBack(this.map.pxH) : null;
+    this.back = !level.stage && level.theme === 'jungle' ? new CanopyBack(this.map.pxH) : level.theme === 'castle' ? new CastleBack(level) : level.theme === 'field' ? new FieldBack(level, () => this.battle) : null;
     this.paintPlace();
     this.particles = new Particles();
     this.particles.solid = (x, y) => this.map.solidAt(x, y);
-    this.enemies = []; this.projectiles = []; this.actors = []; this.fx = []; this.hitboxes = []; this.lastHitboxes = [];
+    this.battle = level.battle ? new Battle(this, level.battle) : null;
+    if (this.battle) this.dev.waves = true; // (a field cleared by hand somewhere else does not empty this one)
+    this.enemies = []; this.allies = []; this.projectiles = []; this.actors = []; this.fx = []; this.hitboxes = []; this.lastHitboxes = [];
     this.bench = []; this.wave = 0; this.hookLook = 0; this.quietT = 0;
     this.boss = null; this.bossActive = false; this.bossDefeated = false; this.duel = null; this.duelDefeated = false; this.victoryT = 0;
     this.area = null; this.card = null; this.areaTitleT = 0; this.visited = new Set();
     this.anchors = level.anchors.map((a) => new Anchor(a.x, a.y, this.map));
     this.shrines = level.shrines.map((s) => new RestFire(s.x, s.y));
     if (this.shrines[0]) this.shrines[0].lit = true;
+    this.npcs = (level.npcs ?? []).map((n) => new Npc(PEOPLE[n.id], n));
+    this.talk = null; this.dropLesson(); this.camera.focus = null;
     this.checkpoint = this.shrines[0]?.seat ?? { ...level.spawn };
     this.loot = new Loot(level.id ?? 'level', level.loot ?? [], this.purse);
     const p = this.player;
@@ -128,13 +161,14 @@ export class World {
   paintPlace() {
     if (!this.level.stage) return;
     this.stage = paintPlace(this.level.stage);
-    this.level.areas[0].title = place().title;
+    if (!this.level.yard) this.level.areas[0].title = place().title;
   }
 
   private spawnEnemies() {
     this.enemies = [];
     this.boss = null;
     this.duel = null;
+    if (this.battle && this.dev.waves) { this.battle.muster(); return; }
     const waves = this.level.waves;
     if (waves && !this.dev.waves) {
       const again = this.bench.filter((b) => !b.e.dead);
@@ -142,7 +176,7 @@ export class World {
       for (const b of again) this.admit(b.s);
       return;
     }
-    for (const s of waves ? [...this.level.entities, ...waves[this.wave % waves.length]] : this.level.entities) {
+    for (const s of waves ? [...this.level.entities, ...waves[Math.max(0, this.wave) % waves.length]] : this.level.entities) {
       if (s.type === 'sentinel' && this.bossDefeated) continue;
       if (s.type === 'kagero' && this.duelDefeated) continue;
       const e = spawnEntity(s, this);
@@ -168,8 +202,8 @@ export class World {
   /** Put a foe in the arena by hand, a few steps in front of the player. The waves stop, and their foes leave. */
   spawnFoe(type: SpawnType) {
     if (this.dev.waves) this.clearFoes();
-    const p = this.player, st = this.level.stage ?? { left: 0, right: this.map.pxW, floorY: p.y + p.h };
-    const lo = st.left + 40, hi = st.right - 40;
+    const p = this.player, st = this.level.yard ?? this.level.stage ?? { left: 0, right: this.map.pxW, floorY: p.y + p.h };
+    const lo = st.left + (this.level.yard ? 110 : 40), hi = st.right - 40;
     const room = (d: number) => (d > 0 ? hi - p.cx : p.cx - lo);
     const dir = room(p.facing) >= 110 ? p.facing : -p.facing;
     // clear of whoever is already there: the nearest free spot, further out first
@@ -180,7 +214,7 @@ export class World {
       if (at >= lo && at <= hi && Math.abs(at - p.cx) > 70) x = at;
     }
     // the two that hang in the air, the rest on the ground
-    const y = st.floorY - (type === 'archer' ? 80 : type === 'lantern' ? 60 : 0);
+    const y = st.floorY - (type === 'archer' ? 80 : type === 'bat' ? 120 : type === 'lantern' ? 60 : 0);
     const e = this.admit({ type, x, y, facing: x < p.cx ? 1 : -1 });
     this.particles.dust(x, e.feetY, 10);
   }
@@ -188,7 +222,7 @@ export class World {
   /** Empty the arena and keep it empty. */
   clearFoes() {
     this.dev.waves = false;
-    this.enemies = [];
+    this.enemies = []; this.allies = [];
     this.projectiles = [];
     this.bench = [];
     this.boss = this.duel = null;
@@ -198,10 +232,10 @@ export class World {
   setWaves(on: boolean) {
     this.clearFoes();
     this.dev.waves = on;
-    if (on) { this.spawnEnemies(); this.walkIn(); }
+    if (on) { this.spawnEnemies(); if (!this.battle) this.walkIn(); }
   }
 
-  addHitbox(hb: Hitbox) { this.hitboxes.push(hb); }
+  addHitbox(hb: Hitbox) { if (this.swinging) hb.team = 'melee'; this.hitboxes.push(hb); }
 
   screenFlash(color: string, a: number) {
     if (a >= this.flashA) { this.flashColor = color; this.flashA = a; }
@@ -209,6 +243,7 @@ export class World {
 
   /** One fixed 60 Hz simulation step. Returns false while frozen by hitstop. */
   step(): boolean {
+    if (this.lesson?.still && !this.talk) { this.lesson.step(this); this.card = null; return true; } // (a card is being read: nothing moves)
     if (this.time.hitstop > 0) {
       this.time.hitstop--;
       this.camera.updateShake(DT);
@@ -219,18 +254,24 @@ export class World {
     this.hitboxes = [];
 
     this.unlimited();
+    if (this.talk) { if (!this.talk.step(this)) this.endTalk(); } else if (this.lesson && !this.lesson.step(this)) this.lesson = null;
+    this.battle?.hands();
     this.player.update(this);
-    for (const e of this.enemies) e.update(this);
+    for (const n of this.npcs) n.update(this);
+    if (this.battle && this.dev.waves && !this.talk) this.battle.step();
+    else if (!this.talk) for (const e of this.enemies) e.update(this); // (no one interrupts a lesson)
     for (const p of this.projectiles) p.update(this);
-    const acting = this.actors;
+    const acting = this.acting = this.actors;
     this.actors = []; // (one may leave another behind it: a ball, its smoke)
     this.actors = [...acting.filter((a) => a.update(this)), ...this.actors];
+    this.keepYard();
     this.resolveHits();
     this.loot.update(this, DT);
     this.purse.tick();
     this.unlimited();
     this.lastHitboxes = this.hitboxes;
 
+    for (const e of this.enemies) if (e.removed && e.dead && (e.credit || !this.battle)) this.tally.wins++;
     this.enemies = this.enemies.filter((e) => !e.removed);
     this.projectiles = this.projectiles.filter((p) => !p.dead);
     this.fx = this.fx.filter((f) => f.update(DT));
@@ -248,7 +289,8 @@ export class World {
     // a hook ring in reach pulls the view toward it, so a target is never off-screen
     const ring = p.state === 'grapple' && p.hook ? p.hook.a : p.hookTarget;
     this.hookLook += ((ring ? Math.min(0, ring.y - p.cy) * 0.45 : 0) - this.hookLook) * 0.08;
-    this.camera.follow(p.cx, p.cy + this.hookLook, p.facing, p.vx, p.vy, DT);
+    this.camera.follow(this.battle?.scene?.eye ?? p.cx, p.cy + this.hookLook, p.facing, p.vx, p.vy, DT);
+    this.camera.updateFocus();
     this.camera.updateShake(DT);
     this.flashA = Math.max(0, this.flashA - DT * 2.4);
     return true;
@@ -261,6 +303,9 @@ export class World {
     if (this.dev.health && p.state !== 'dead') p.hp = T.maxHp;
   }
 
+  /** everything of its own that is having its turn this step (`actors` is being filled again meanwhile) */
+  acting: Actor[] = [];
+
   /** Is there smoke between these two places, or round either of them? */
   veiled(a: Vec, b: Vec): boolean {
     for (const { veil: v } of this.actors) {
@@ -271,8 +316,30 @@ export class World {
     return false;
   }
 
+  /** He stands outside the training ground: nobody may touch him there. (A lesson brings its own partner to the teacher.) */
+  get truce(): boolean { const y = this.level.yard; return !!y && !this.lesson && this.player.cx < y.left; }
+  /** steps since he walked out of it while someone was still there to fight; -1 when he has not */
+  private leftT = -1;
+  /** Foes keep to the training ground, and go home a moment after he has walked out of it. */
+  private keepYard() {
+    const y = this.level.yard;
+    if (!y || this.lesson) { this.leftT = -1; return; }
+    for (const e of this.enemies) { const lo = y.left + 12; if (e.x < lo) { e.x = lo; if (e.vx < 0) e.vx = 0; } }
+    if (!this.truce) { this.leftT = 0; return; }
+    this.projectiles = this.projectiles.filter((p) => p.x >= y.left);
+    if (this.leftT < 0 || ++this.leftT < 75) return;
+    this.leftT = -1;
+    if (!this.enemies.some((e) => !e.dead) && !this.dev.waves) return;
+    for (const e of this.enemies) if (!e.dead) this.particles.dust(e.cx, e.feetY, 14);
+    this.clearFoes(); this.actors = [];
+    sfx.play('puff', 0.6);
+    this.fx.push(new TextPop(this.player.cx, this.player.y - 16, 'They go home', '#ffe9c0', 9, 1.2));
+  }
+
   /** Is anyone after him? Then there is no sitting down. */
   get hunted(): boolean {
+    if (this.lesson) return true;
+    if (this.truce) return false;
     const p = this.player;
     return this.enemies.some((e) => !e.dead && !e.passive && e.state !== 'idle' && !e.asleep && Math.abs(e.cx - p.cx) < 620 && Math.abs(e.cy - p.cy) < 300);
   }
@@ -299,6 +366,11 @@ export class World {
   private resolveHits() {
     const p = this.player;
     for (const hb of this.hitboxes) {
+      const by = hb.owner as Enemy | null;
+      if (this.battle && by && hb.kind !== 'proj' && (hb.team === 'melee' || (hb.team === 'enemy' && by.mark))) { // soldier against soldier
+        for (const e of hb.team === 'melee' ? this.enemies : this.allies) if (!e.dead && !e.slain && !e.invuln && !hb.hitSet.has(e) && overlap(hb, e.hurtbox())) { hb.hitSet.add(e); this.battle.meet(hb, by, e); }
+      }
+      if (hb.team === 'melee') continue;
       if (hb.team === 'player') {
         this.loot.strike(this, hb);
         for (const e of this.enemies) {
@@ -308,16 +380,16 @@ export class World {
             playerHitsEnemy(this, hb, e);
           }
         }
-      } else if (!hb.hitSet.has(p) && overlap(hb, p.hurtbox())) {
+      } else if (!this.truce && !hb.hitSet.has(p) && overlap(hb, p.hurtbox())) {
         const r = enemyHitsPlayer(this, hb);
-        if (r !== 'ignored') hb.hitSet.add(p);
+        if (r !== 'ignored') { hb.hitSet.add(p); this.lesson?.note(r === 'hit' ? 'hurt' : r, this); }
       }
     }
   }
 
   private pickRoom() {
     const c = { x: this.player.cx, y: this.player.cy };
-    const room = this.level.rooms.find((r) => pointInRect(c.x, c.y, r));
+    const room = this.battle?.room ?? this.level.rooms.find((r) => pointInRect(c.x, c.y, r));
     if (room) this.camera.room = room;
   }
 
@@ -343,6 +415,7 @@ export class World {
     if (!wait || !this.dev.waves || this.player.state === 'dead') { this.quietT = 0; return; }
     this.quietT = this.enemies.some((e) => !e.dead) ? 0 : this.quietT + 1;
     if (this.shrines.some((s) => Math.abs(s.x - this.player.cx) < 130)) this.quietT = Math.min(this.quietT, wait - 70);
+    if (this.truce) this.quietT = 0;
     if (this.quietT < wait) return;
     this.quietT = 0;
     this.wave++;
@@ -353,7 +426,7 @@ export class World {
 
   /** Never on top of the player: a wave comes in at whichever end is further away. */
   private walkIn() {
-    const { left, right } = this.level.stage ?? { left: 0, right: this.map.pxW };
+    const { left, right } = this.level.yard ?? this.level.stage ?? { left: 0, right: this.map.pxW };
     this.enemies.forEach((e, i) => {
       const x = this.player.cx < (left + right) / 2 ? right - 130 + i * 60 : left + 130 - i * 60;
       e.x = e.px = x - e.w / 2;
@@ -409,8 +482,34 @@ export class World {
     sfx.play('gate');
   }
 
+  /** Sit down to talk with someone: the picture closes in on the two of them. */
+  startTalk(n: Npc) {
+    if (this.talk) return;
+    this.talk = new Talk(n, this, this.lesson ? 'stop' : undefined);
+    const side = Math.sign(this.player.cx - n.x) || 1;
+    this.camera.focus = { x: n.x + side * 27 + 42, y: n.y - 6, zoom: 1.6 };
+  }
+  private endTalk() { this.talk = null; this.camera.focus = null; input.quiet(); }
+
+  /** Learn it by doing it: the arena is cleared for the teacher and his student. */
+  startLesson(course: string) {
+    const n = this.npcs.find((q) => q.id === 'guru'), waves = this.dev.waves;
+    if (!n) return;
+    this.clearFoes();
+    this.lesson = new Lesson(COURSES[course], n, waves);
+  }
+  /** A lesson can be stopped when no blow is on its way. */
+  get canStop(): boolean { return !!this.lesson && this.enemies.every((e) => e.state !== 'blow'); }
+  /** The waves go on from where they were, after a breath. */
+  lessonOver(waves: boolean) { this.dev.waves = waves; this.quietT = 0; if (waves) this.wave--; }
+
+  /** It breaks off here and now. */
+  private dropLesson() { const l = this.lesson; this.lesson = null; if (l) this.dev.waves = l.waves; }
+
   respawn() {
+    this.dropLesson();
     const p = this.player;
+    this.tally.deaths++;
     // his breath stays where he last stood; whatever was waiting from the time before is gone
     const purse = this.purse;
     purse.lost = purse.pran > 0 ? { x: p.lastSafe.x + p.w / 2, y: p.lastSafe.y + p.h, pran: purse.pran, level: this.level.id ?? 'level' } : null;
@@ -424,6 +523,7 @@ export class World {
     p.flourish = 0;
     p.setState('normal');
     p.place(this.checkpoint.x, this.checkpoint.y);
+    this.leftT = -1; // (he did not walk out: the one who beat him waits)
     p.lastSafe = { x: p.x, y: p.y };
     this.projectiles = [];
     this.actors = [];
@@ -456,29 +556,39 @@ export class World {
     if (this.stage) {
       this.stage.drawFloor(ctx, cx, v);
       if (this.bare) { ctx.restore(); return; }
+      this.level.decor?.draw(ctx, v, this.frame / 60);
+      for (const n of this.npcs) this.stage.shadow(ctx, n.x, n.y, 20);
       for (const e of this.enemies) if (!e.dead) this.stage.shadow(ctx, lerp(e.px, e.x, alpha) + e.w / 2, e.feetY, e.w * 0.95);
       const q = this.player;
       this.stage.shadow(ctx, lerp(q.px, q.x, alpha) + q.w / 2, lerp(q.py, q.y, alpha) + q.h, 17);
     } else {
+      this.back?.drawWall?.(ctx, v, cam.zoom);
       this.levelR.draw(ctx, v.x, v.y, v.w, v.h, DT);
       this.levelR.drawGates(ctx, this.map.gateLocked, this.frame / 60);
       if (this.bare) { ctx.restore(); return; }
     }
+    this.battle?.drawBack(ctx, v.x - 80, v.x + v.w + 80);
     this.particles.drawDecals(ctx);
     this.loot.drawBack(ctx, this);
     for (const s of this.shrines) s.draw(ctx, this);
+    for (const n of this.npcs) n.draw(ctx);
     for (const a of this.anchors) a.draw(ctx, anchorState(this, a), this.frame / 60);
     drawSigns?.(ctx);
     for (const f of this.fx) if (!f.front) f.draw(ctx);
     const inside = this.player.bladeIn() ? this.player.kill?.e : null;
-    for (const e of this.enemies) { if (e === inside) this.player.drawBladeUnder(ctx, alpha); e.draw(ctx, alpha, this); }
+    const M = 170, seen = (e: Enemy) => e === inside || (e.x + e.w > v.x - M && e.x < v.x + v.w + M && e.y + e.h > v.y - M && e.y < v.y + v.h + M); // (weapons and strings reach well past a body)
+    for (const e of this.allies) if (seen(e)) drawSoldier(ctx, e, alpha, this);
+    for (const e of this.enemies) if (seen(e)) { if (e === inside) this.player.drawBladeUnder(ctx, alpha); drawSoldier(ctx, e, alpha, this); }
     for (const a of this.actors) a.draw(ctx);
     for (const pr of this.projectiles) pr.draw(ctx);
+    this.battle?.drawFront(ctx, v.y);
     this.loot.drawFront(ctx, this);
     this.player.draw(ctx, alpha);
+    if (this.stage) this.level.decor?.drawFront?.(ctx, v);
     for (const f of this.fx) if (f.front) f.draw(ctx);
     const pl = this.player;
     drawCounterPrompt(ctx, this, lerp(pl.px, pl.x, alpha) + pl.w / 2, lerp(pl.py, pl.y, alpha));
+    if (this.lesson && !this.talk) drawLessonCue(ctx, this, this.lesson, lerp(pl.px, pl.x, alpha) + pl.w / 2, lerp(pl.py, pl.y, alpha));
     this.particles.draw(ctx, false);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';

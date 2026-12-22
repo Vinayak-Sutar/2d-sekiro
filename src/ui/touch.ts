@@ -211,6 +211,10 @@ export class TouchControls {
     const mode = this.getMode();
     const x = e.clientX, y = e.clientY;
     if (this.book.open) { this.book.tap(x, y); return; }
+    const talk = mode === 'play' ? this.getWorld().talk : null;
+    if (talk) { const cam = this.getWorld().camera, s = this.h / cam.viewH; this.releaseAll(); talk.tap((x - (this.w - cam.viewW * s) / 2) / s, y / s); return; }
+    const lesson = mode === 'play' ? this.getWorld().lesson : null;
+    if (lesson?.still && !this.inPauseBtn(x, y)) { this.releaseAll(); lesson.tap(); return; }
     if (mode === 'title') {
       const side: Action = onHeadLabel(x, y) ? 'down' : onPlaceLabel(x, y) ? 'hook' : x < this.w / 2 ? 'left' : 'right'; // a tap chooses a hero; a second tap on the same one begins
       input.setTouch(side, true);
@@ -341,6 +345,7 @@ export class TouchControls {
     this.drawPauseBtn();
     if (mode === 'pause') { this.drawPauseMenu(); ctx.restore(); return; }
     const w = this.getWorld();
+    if (w.talk || w.lesson?.still) { ctx.restore(); return; } // (a tap anywhere answers)
     this.drawStick();
     this.hookOn = !!w.player.hookTarget || w.player.state === 'grapple';
     this.hookFade += ((this.hookOn ? 1 : 0) - this.hookFade) * 0.25;

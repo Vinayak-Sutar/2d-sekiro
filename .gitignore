@@ -3,3 +3,6 @@ dist/
 *.log
 .DS_Store
 .claude/
+
+cine/node_modules
+cine/out

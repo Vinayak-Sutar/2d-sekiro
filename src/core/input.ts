@@ -47,7 +47,22 @@ const MOUSEMAP: Record<number, Action> = { 0: 'attack', 2: 'parry' };
 
 const mk = <V>(val: V) => Object.fromEntries(ACTIONS.map((a) => [a, val])) as Record<Action, V>;
 
+/** Buttons that are not the player's: what the hero in a lesson's picture plays with. */
+export class Hands {
+  readonly down = mk(false); readonly pressedNow = mk(false); readonly releasedNow = mk(false); readonly age = mk(Infinity);
+  /** exactly these are held in this step */
+  set(hold: Action[]) {
+    for (const a of ACTIONS) {
+      const d = hold.includes(a), was = this.down[a];
+      this.pressedNow[a] = d && !was; this.releasedNow[a] = !d && was; this.down[a] = d;
+      if (d && !was) this.age[a] = 0;
+    }
+  }
+  tick() { for (const a of ACTIONS) if (this.age[a] !== Infinity) this.age[a]++; }
+}
+
 export class Input {
+  private lent = false;
   private keyCount = mk(0);
   private latched = new Set<Action>();
   private down = mk(false);
@@ -163,6 +178,20 @@ export class Input {
     for (const a of ACTIONS) if (this.age[a] !== Infinity) this.age[a]++;
   }
 
+  /** Nothing is held or pressed for the rest of this step (a conversation has the buttons). */
+  quiet() { for (const a of ACTIONS) { this.down[a] = this.pressedNow[a] = this.releasedNow[a] = false; this.age[a] = Infinity; } }
+  /** Press something for him. */
+  press(a: Action) { this.pressedNow[a] = true; this.age[a] = 0; }
+  /** Hold something for this step on his behalf. */
+  nudge(a: Action) { this.down[a] = true; }
+
+  /** While `run` runs, every question about the buttons is answered by these hands; the player's own are untouched. */
+  lend(h: Hands, run: () => void) {
+    const { down, pressedNow, releasedNow, age } = this;
+    this.down = h.down; this.pressedNow = h.pressedNow; this.releasedNow = h.releasedNow; this.age = h.age; this.lent = true;
+    try { run(); } finally { this.down = down; this.pressedNow = pressedNow; this.releasedNow = releasedNow; this.age = age; this.lent = false; }
+  }
+
   held(a: Action) { return this.down[a]; }
   pressed(a: Action) { return this.pressedNow[a]; }
   released(a: Action) { return this.releasedNow[a]; }
@@ -172,12 +201,13 @@ export class Input {
   clearBuffers() { for (const a of ACTIONS) this.age[a] = Infinity; }
 
   /** Aimed with the right stick, or with a thumb: a direction up to 1 long, or null when neither is pushed. */
-  aim(): { x: number; y: number } | null { return this.lastDevice === 'touch' ? this.touchAim : this.lastDevice === 'gamepad' ? this.pads.aim : null; }
+  aim(): { x: number; y: number } | null { return this.lent ? null : this.lastDevice === 'touch' ? this.touchAim : this.lastDevice === 'gamepad' ? this.pads.aim : null; }
 
   moveX(): number { return (this.down.right ? 1 : 0) - (this.down.left ? 1 : 0); }
   moveY(): number { return (this.down.down ? 1 : 0) - (this.down.up ? 1 : 0); }
 
   rumble(ms: number, weak: number, strong: number) {
+    if (this.lent) return;
     // phones: a short buzz (Android; iOS Safari has no vibration API)
     if (this.lastDevice === 'touch') {
       if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false && Math.max(weak, strong) >= 0.3) navigator.vibrate(Math.min(70, Math.round(ms * 0.35)));

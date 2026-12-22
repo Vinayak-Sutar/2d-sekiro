@@ -4,6 +4,7 @@ import './fireball';
 import './roots';
 import './levitate';
 import './frost';
+import './wind';
 import './earthRipple';
 import './risingFang';
 import '../tools';

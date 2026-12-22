@@ -1,0 +1,16 @@
+{
+  "name": "ink-and-ember-cine",
+  "private": true,
+  "type": "module",
+  "description": "Runs the real game without a browser, to film trailers and check animation. Kept apart so the game itself needs none of it.",
+  "scripts": {
+    "trailer": "node make.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "*",
+    "node-web-audio-api": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}

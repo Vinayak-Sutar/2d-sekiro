@@ -111,8 +111,10 @@ export interface Joints {
   sori: number; // how much of the blade's curve shows
   /** where the sword is: in the hand (default), in the hand but running in or out of the scabbard, or worn at the belt */
   blade?: 'hand' | 'slot' | 'belt';
+  /** he is hanging on a wall, turned to it */
+  wall?: boolean;
   /** both hands together in a sign of the fingers (see mudra.ts), and how brightly it glows */
-  sign?: { id: 'palms' | 'lotus' | 'heat' | 'flame' | 'bowl' | 'knot' | 'ward' | 'pipe'; glow: number; hot: number; rgb?: string; ang?: number; slide?: number };
+  sign?: { id: 'palms' | 'lotus' | 'heat' | 'flame' | 'bowl' | 'knot' | 'ward' | 'vayu' | 'pipe'; glow: number; hot: number; rgb?: string; ang?: number; slide?: number };
 }
 
 /** Tall, lean hero proportions: more than half of him is leg, and the head is small (about 1 : 7.5). */
@@ -133,9 +135,15 @@ function footDir(shinAngle: number, pitch: number, ankleY: number, roll: number)
   // perpendicular to the shin, pointing forward, then pitched; planted flat when the ankle is near the ground
   const a = shinAngle;
   // an ankle only goes so far: up toward the shin, down into a point
-  const bend = Math.max(lerp(-0.5, -0.95, roll), Math.min(lerp(0.7, 0.9, roll), pitch));
+  let bend = Math.max(lerp(-0.5, -0.95, roll), Math.min(lerp(0.7, 0.9, roll), pitch));
+  // A foot carried high with the shin swung back behind (the heel kicked up in a run, the legs tucked in a jump)
+  // hangs pointed, in line with the shin, the sole turned up: not stiffly at right angles, toes to the floor.
+  const high = Math.max(0, Math.min(1, (-ankleY - 3) / 3)), back = Math.max(0, Math.min(1, (-a - 0.35) / 0.7));
+  bend = lerp(bend, Math.max(bend, 0.72), high * back * back);
   const free = vrot({ x: Math.cos(a), y: -Math.sin(a) }, bend);
-  const flat = Math.max(0, Math.min(1, 1 - (-ankleY - DIM.ANKLE) / 3.5)) * (1 - roll);
+  // near the ground it lies flat, unless the heel is meant to be up: pushing off, the foot rolls on its ball
+  const heel = pitch - a;
+  const flat = Math.max(0, Math.min(1, 1 - (-ankleY - DIM.ANKLE) / 3.5)) * (1 - roll) * Math.max(0, Math.min(1, 1 - (heel - 0.25) / 0.35));
   const x = lerp(free.x, 1, flat), y = lerp(free.y, 0, flat);
   const l = Math.hypot(x, y) || 1;
   return { x: x / l, y: y / l };

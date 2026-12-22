@@ -1,6 +1,7 @@
 import type { World } from '../world';
 
-export type Team = 'player' | 'enemy';
+/** 'melee': swung by one soldier at another in a battle (src/battle/sides); the hero does not feel it */
+export type Team = 'player' | 'enemy' | 'melee';
 /** Perilous attacks, the marked exceptions to "everything can be deflected": each has one answer. */
 export type Perilous = 'thrust' | 'sweep' | 'grab';
 export type HitKind = 'slash' | 'heavy' | 'pogo' | 'ripple' | 'proj' | 'spin' | 'thrust' | 'slam' | 'shock' | 'dive' | 'sweep';

@@ -5,6 +5,16 @@ Two young warriors of an imagined ancient India, a lost temple in the jungle, an
 **Play:** https://vinayak-sutar.github.io/2d-sekiro/
 **Character Lab / Dojo:** https://vinayak-sutar.github.io/2d-sekiro/lab.html
 
+## The Jungle: people and a training ground
+
+The game starts here. On the left live those who have something to say: the sword guru, who teaches, and **Ashtavakra**, the sage bent in eight places, who answers questions. Walk up and press **Up**. On the right, past the stone gate, is the training ground: beat the **war drum** (Up) and choose who comes to fight, from a single soldier to a war elephant. Walk back out through the gate and they go home.
+
+![Ashtavakra, and the gate to the training ground](docs-jungle.png)
+
+At the far end of the yard is a pit of thorns, for the wind spell.
+
+![The wind spell and the thorn pit](docs-wind-spell.png)
+
 ## Controls
 | Action | Keyboard / mouse | Controller |
 |---|---|---|
@@ -27,7 +37,7 @@ Two young warriors of an imagined ancient India, a lost temple in the jungle, an
 | Aim the fire pot (let go to throw) | Hold 8, then the mouse or W / S | Keep LT held and use the right stick |
 | Spell book: choose which spells go in the four slots | Tab | Select |
 | Sword skills: Earth Ripple · Rising Fang | E · R | Put them in a spell slot |
-| Change the place: Jungle, Temple Court or the Canopy Climb level (title and pause screen) | F | Y |
+| Change the place: Jungle, Temple Court, the Canopy Climb, Castle Keep or Battlefield levels and the boss grounds (title and pause screen) | F | Y |
 | Drink from the flask | Z | D-pad down |
 | Rest at a fire | W beside it | Stick up beside it |
 | Pause · Mute | Esc · M | Start |
@@ -43,11 +53,12 @@ Any of these can go in any of the four slots. Open the spell book, move to a spe
 | Root Snare | 30 | Roots run along the ground and hold whoever they reach. |
 | Levitate | 40 | Draws foes together and hangs them in the air, then drops them. |
 | Frost Palm | 30 | A cold breath that does little harm and freezes whoever it touches. |
+| Vayavya | 30 | A great wind. The lighter the foe, the further he flies: into a wall, into his friends, or into a pit of thorns. |
 | Earth Ripple | 40 | The sword is driven into the ground and stone waves run out both ways. |
 | Rising Fang | 20 | A spinning cut that carries you upward. |
 
 ## Canopy Climb: the first level
-Choose **Canopy Climb** where you choose the place (F on the title or pause screen). The flat jungle floor stays as it is, as the testing ground.
+Choose **Canopy Climb** where you choose the place (F on the title or pause screen). The flat jungle floor stays the testing ground.
 
 A tall jungle clearing climbed from the forest floor to a shrine in the treetops. You climb along branches you can jump up through and stand on (**↓ + Jump** drops back through), over blocks of an older temple, up a wall-kick shaft and to a hook ring. Foes stand on the ledges, some with their backs to you. Three fires to rest at, and the Dvarapala guards the top.
 
@@ -57,7 +68,30 @@ A tall jungle clearing climbed from the forest floor to a shrine in the treetops
 | **Gold** | Pots, the chest at the top, sometimes a foe. Coins spill and bounce; walk near and they come to you. | Kept. |
 | **Relics** (five) | Hidden: past the thorns, under the bridge, on a branch only the hook reaches, at the top of the shaft, above the shrine. | Shown as diamonds under your bars. |
 
+## Castle Keep: the second level
+Choose **Castle Keep** in the same place. Climb an old hill fort at night through five storeys: gate hall, armoury, a hall of hanging lamps over a pit of spears, upper gallery and throne room. Four fires, five relics, twelve guards, the Dvarapala before the throne, and sixteen smaller foes of five kinds:
+
+- **Chamgadar**, a fruit bat asleep under the beams. Creep past and it stays asleep.
+- **Matka Chor**, a thief in a clay pot. Watch for the pot with eyes, then run him down for his gold.
+- **Bichhu**, a scorpion whose shell turns a blade. Cut low (down + attack) to turn it over.
+- **Kathputli**, a puppet on strings. Cut the strings, or knock it into its friends.
+- **Golandaz**, a bombardier. Hit his fire pots back at him.
+
 Pran and gold are kept when you change place. There's nothing to spend them on yet; shops, upgrades and quests come with the real levels.
+
+## The Battlefield: a prototype
+Choose **The Battlefield** in the same place. One long, flat stretch of ground at sunset, with a battle going on all the way along it. Two of your own men (sea green and white) and a flag bearer go with you against an army in dark red. Every stretch ends the same way: an enemy champion cuts down the men ahead of you, fire closes the field on both sides, and it is one against one.
+
+1. **The Open Field.** The two lines meet. Then **Maha Gadadhar**, with the mace: jump when he lands from his leap.
+2. **The Arrow Ground.** Watch the sky and the shadow on the ground: get under a roof, run clear, or raise your guard. Then **Pattadhar**, with a sword on each arm: learn the beat and deflect along with it.
+3. **The Palisade.** Your men push a ram to the gate. Keep the enemy off it. What comes out through the gate is **Gajraj**, a war elephant: turn its charge aside, or jump it.
+4. **The Enemy Camp.** Clear it, then face **Senapati**, the commander. He has two lives, and archers.
+
+Each stretch you win stays won if you fall. A champion's entrance plays once (hold Dash to skip it); after that you go straight to the fight.
+
+![The champions](docs-battlefield-champions.png)
+
+![The Battlefield](docs-battlefield.png)
 
 ## Vrika, the first boss
 Choose **Moonlit Shore** where you choose the place (F). A werewolf howls at the moon at the water's edge; walk up to him.

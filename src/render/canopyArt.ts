@@ -81,7 +81,7 @@ export class CanopyBack {
   }
 
   drawBack(ctx: CanvasRenderingContext2D, cam: Camera, viewW: number, viewH: number, dt: number) {
-    const m = ctx.getTransform(), res = clamp(Math.ceil(m.a * 2) / 2, 1, 3);
+    const m = ctx.getTransform(), res = clamp(Math.ceil((m.a / cam.cineZoom) * 2) / 2, 1, 3);
     if (res !== this.res || !this.layers.length) this.paint(res, viewH);
     this.time += dt;
     const t = this.time;

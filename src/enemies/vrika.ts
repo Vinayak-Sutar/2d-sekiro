@@ -527,7 +527,7 @@ export class Vrika extends Enemy {
   }
 
   private arena(w: World) {
-    const st = w.level.stage;
+    const st = w.level.yard ?? w.level.stage;
     return st ? { lo: st.left + 30, hi: st.right - 30, floor: st.floorY } : { lo: 40, hi: w.map.pxW - 40, floor: this.feetY };
   }
 

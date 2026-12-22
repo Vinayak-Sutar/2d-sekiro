@@ -16,6 +16,15 @@ import { Dvarapala } from '../enemies/dvarapala';
 import { Padati } from '../enemies/padati';
 import { Gadadhar } from '../enemies/gadadhar';
 import { Dhalait } from '../enemies/dhalait';
+import { Chamgadar } from '../enemies/chamgadar';
+import { MatkaChor } from '../enemies/matka';
+import { Bichhu } from '../enemies/bichhu';
+import { Kathputli } from '../enemies/kathputli';
+import { Golandaz } from '../enemies/golandaz';
+import { MahaGadadhar } from '../enemies/mahagada';
+import { Pattadhar } from '../enemies/pattadhar';
+import { Gajraj } from '../enemies/gajraj';
+import { Senapati } from '../enemies/senapati';
 import type { EntitySpawn } from './level01';
 import type { World } from '../world';
 
@@ -45,5 +54,14 @@ function make(s: EntitySpawn, w: World): Enemy {
     case 'padati': return new Padati(s.x, s.y);
     case 'gada': return new Gadadhar(s.x, s.y);
     case 'dhalait': return new Dhalait(s.x, s.y);
+    case 'bat': return new Chamgadar(s.x, s.y); // (y: the underside of what it hangs from)
+    case 'matka': return new MatkaChor(s.x, s.y);
+    case 'bichhu': return new Bichhu(s.x, s.y);
+    case 'kathputli': return new Kathputli(s.x, s.y);
+    case 'golandaz': return new Golandaz(s.x, s.y);
+    case 'mahagada': return new MahaGadadhar(s.x, s.y);
+    case 'pattadhar': return new Pattadhar(s.x, s.y);
+    case 'gajraj': return new Gajraj(s.x, s.y);
+    case 'senapati': return new Senapati(s.x, s.y);
   }
 }
