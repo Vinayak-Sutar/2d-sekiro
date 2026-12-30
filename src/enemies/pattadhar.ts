@@ -128,7 +128,7 @@ const STEEL = '#c3c7cd', STEEL_HI = '#f4f6f8', STEEL_DARK = '#72757e', BRASS = '
 
 export class Pattadhar extends Enemy implements Champion {
   private gait = new Gait(); private plant = new Plant();
-  private pose: Pose = IDLE; private joints: Joints = solve(IDLE); private from: Pose = IDLE;
+  private pose: Pose = IDLE; private joints: Joints = solve(IDLE); perches() { return this.shoulders(this.joints, SCALE); } private from: Pose = IDLE;
   private blend = 99; private blendLen = 7; private key = '';
   private clock = 0; private drawnFacing = 1; private lead = true;
   private string: string[] = []; private idx = 0; private hold = 0; private cd = 40; private last = -1; private jolt = 0;
@@ -136,7 +136,7 @@ export class Pattadhar extends Enemy implements Champion {
   /** the wheel: where round he is (radians), null when he is not in it */
   private spin: number | null = null;
   private lag = 0;
-  private far = new RimLayer(); private body = new RimLayer(); private front = new RimLayer();
+  private far = new RimLayer(0.6); private body = new RimLayer(0.6); private front = new RimLayer(0.6);
 
   constructor(x: number, y: number) {
     super(x, y, 20, 52, 400);

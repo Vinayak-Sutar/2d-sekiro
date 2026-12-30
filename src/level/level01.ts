@@ -4,8 +4,10 @@ import type { StageDef } from '../render/stage';
 import type { NpcSpawn } from '../npc/npc';
 import type { BattleDef } from '../battle/battle';
 import type { Prop } from '../render/fieldArt';
+import type { Works } from './works';
+import type { World } from '../world';
 
-export type SpawnType = 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait' | 'vrika' | 'meghanada' | 'bat' | 'matka' | 'bichhu' | 'kathputli' | 'golandaz' | 'mahagada' | 'pattadhar' | 'gajraj' | 'senapati';
+export type SpawnType = 'dakait' | 'boarder' | 'bandukchi' | 'bandar' | 'husk' | 'archer' | 'brute' | 'sentinel' | 'dummy' | 'lantern' | 'ronin' | 'spear' | 'shadow' | 'oni' | 'kagero' | 'dvarapala' | 'padati' | 'gada' | 'dhalait' | 'vrika' | 'meghanada' | 'bat' | 'matka' | 'bichhu' | 'kathputli' | 'golandaz' | 'mahagada' | 'pattadhar' | 'gajraj' | 'senapati' | 'khekda' | 'chhatri' | 'udan' | 'shekru' | 'khalashi' | 'chekavar' | 'karkata' | 'tandel' | 'kalinga' | 'rakhandar' | 'makara';
 export interface EntitySpawn {
   type: SpawnType; x: number; y: number;
   /** starts facing this way (default: left, toward the way in) */
@@ -24,7 +26,9 @@ export interface LevelDef {
   /** names the level (what has been taken in it is kept under this) */
   id?: string;
   /** how the tiles and the sky are painted: the old temple stone (default) or the jungle */
-  theme?: 'temple' | 'jungle' | 'castle' | 'field';
+  theme?: 'temple' | 'jungle' | 'castle' | 'field' | 'coast';
+  /** its moving parts: water, boats, gates (src/coast) */
+  works?: (w: World) => Works;
   /** a battle: two armies, and the course of it (src/battle) */
   battle?: BattleDef;
   /** what stands about on a battlefield (render/fieldArt) */
@@ -182,7 +186,7 @@ export function buildLevel01(): LevelDef {
       { x: tx(36), y: ty(24.8), text: 'Spamming {attack} into a guard gets deflected. Fill the posture bar, then {attack} = Deathblow' },
       { x: tx(27), y: ty(27), text: '{dash} dash: passes through attacks' },
       { x: tx(46), y: ty(25.4), text: 'His back is turned. {down} = stealth, then creep up  ·  {attack} = Silent Kill' },
-      { x: tx(83), y: ty(4.2), text: 'Red point = {dash} INTO it (Mikiri)  ·  Amber arc = {jump}, then {jump} again = Jump Kick' },
+      { x: tx(83), y: ty(4.2), text: 'Red point = {dash} INTO it (Mikiri)  ·  Amber arc = {jump} over it and land ON him = Jump Counter' },
       { x: tx(51.5), y: ty(27.2), text: 'Cling to a wall, {jump} to kick to the other  ·  zig-zag up' },
       { x: tx(38.5), y: ty(20.9), text: 'Gold ring in reach: {hook} = grappling hook  ·  {jump} lets go' },
       { x: tx(70), y: ty(7), text: '{s1} {s2} spells  ·  {book} spell book  ·  {ripple} Ripple  ·  {fang} Fang  ·  {heal} drink' },

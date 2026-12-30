@@ -147,6 +147,7 @@ export class Dvarapala extends Enemy {
   protected plant = new Plant();
   protected pose: Pose = IDLE;
   protected joints: Joints = solve(IDLE);
+  perches() { return this.shoulders(this.joints, this.killScale); }
   protected from: Pose = IDLE;
   protected blend = 99;
   protected blendLen = 7;
@@ -160,17 +161,25 @@ export class Dvarapala extends Enemy {
   protected idx = 0;
   /** how far off someone may be for the string to go on */
   protected follow = 130;
+  /** how far off he likes to stand, from how far he begins, and what is far for him */
+  protected want = 82; protected span = 150; protected farAt = 105;
+  /** how far his step carries a blow */
+  /** his weapon under the hero's foot (after a stamp counter): how he is drawn, if he has a way of his own */
+  protected under(): Pose | null { return null; }
+  protected reachOf(name: string): number { return name === 'thrust' ? 62 : 48; }
   /** extra frames he holds the drawn blade before the foot lifts */
   protected hold = 0;
   protected cd = 40;
+  /** how long he stands between one string and the next */
+  protected calm = 1;
   protected circle = 0;
   protected last = -1;
   /** his blade has just met hers or his: knocked back a little, then on he goes */
   protected jolt = 0;
 
-  protected far = new RimLayer();
-  protected body = new RimLayer();
-  protected front = new RimLayer();
+  protected far = new RimLayer(0.6);
+  protected body = new RimLayer(0.6);
+  protected front = new RimLayer(0.6);
 
   constructor(x: number, y: number) {
     super(x, y, 24, 54, 180);
@@ -198,6 +207,8 @@ export class Dvarapala extends Enemy {
     else this.setState('stance');
   }
   onDeflectSen(w: World) { this.begin(w, ['answer']); }
+  /** cut at four times running: he knocks the fifth aside, whatever he was about, unless his own blow is on its way */
+  protected fedUp(w: World) { if (!this.isBoss || !this.grounded || ['rise', 'down', 'blow'].includes(this.state)) return false; this.facePlayer(w); this.onDeflectSen(w); return true; }
 
   onParried(w: World, hb?: Hitbox) {
     const last = this.idx >= this.string.length - 1;
@@ -229,7 +240,7 @@ export class Dvarapala extends Enemy {
   }
 
   protected choose(w: World): string[] {
-    const far = this.distX(w) > 105;
+    const far = this.distX(w) > this.farAt;
     const opts = this.strings.map((s, i) => ({ i, weight: (far ? s.far : s.near) * (i === this.last ? 0.4 : 1) }));
     let r = Math.random() * opts.reduce((a, o) => a + o.weight, 0);
     for (const o of opts) if ((r -= o.weight) <= 0) { this.last = o.i; return this.strings[o.i].blows; }
@@ -252,12 +263,12 @@ export class Dvarapala extends Enemy {
         // he walks you down; crowded, he gives one slow step
         this.facePlayer(w);
         this.circle += 0.03;
-        const want = 82;
+        const want = this.want;
         if (adx > want + 16) this.vx = this.facing * (adx > 190 ? 96 : 58);
         else if (adx < want - 34) this.vx = -this.facing * 34;
         else this.vx = Math.sin(this.circle) * 16;
         if (p.state === 'dead') { if (this.t > 90) this.setState('idle'); break; }
-        if (--this.cd <= 0 && adx < 150 && this.distY(w) < 90 && this.grounded) this.begin(w, this.choose(w));
+        if (--this.cd <= 0 && adx < this.span && this.distY(w) < 90 && this.grounded) this.begin(w, this.choose(w));
         break;
       }
       case 'blow': this.strike(w); break;
@@ -274,7 +285,7 @@ export class Dvarapala extends Enemy {
     this.vx = 0;
     if (t < still) this.facePlayer(w);
     // the step carries him into reach, no further
-    const reach = this.string[this.idx] === 'thrust' ? 62 : 48, gap = this.distX(w) - reach;
+    const reach = this.reachOf(this.string[this.idx]), gap = this.distX(w) - reach;
     if (moved && t >= still + 3 && t <= b.hit - STAMP && (w.player.cx - this.cx) * this.facing > 0) this.vx = this.facing * clamp(gap * 9, 0, 340);
     if (moved && t === still + 1) sfx.play('cloth', 0.8);
     if (moved && t === b.hit - STAMP) {
@@ -298,7 +309,7 @@ export class Dvarapala extends Enemy {
       if (this.distX(w) < this.follow && w.player.state !== 'dead') { this.idx++; this.facePlayer(w); this.blow(); return; }
       this.string = this.string.slice(0, this.idx + 1);
     }
-    if (t >= b.end) { this.cd = Math.round(rand(26, 64)); this.setState('stance'); }
+    if (t >= b.end) { this.cd = Math.round(rand(26, 64) * this.calm); this.setState('stance'); }
   }
 
   /** how he stands in a state only his kind has */
@@ -331,7 +342,7 @@ export class Dvarapala extends Enemy {
       this.gait.release();
       target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : s === 'dead' ? FALLEN[this.fell ?? 'face'] : held ? drawing([SEIZED], 0, this.lead)
         : s === 'blow' ? drawing(this.current.keys, this.timeline(), this.lead)
-        : s === 'guard' ? drawing([BLOCK], 0, this.lead) : s === 'stagger' ? drawing([REEL], 0, this.lead) : this.own(s) ?? drawing([BROKEN], 0, this.lead);
+        : s === 'guard' ? drawing([BLOCK], 0, this.lead) : s === 'stagger' ? this.under() ?? drawing([REEL], 0, this.lead) : this.own(s) ?? drawing([BROKEN], 0, this.lead);
     }
     this.blend++;
     const k = clamp(this.blend / this.blendLen, 0, 1);
@@ -349,6 +360,8 @@ export class Dvarapala extends Enemy {
 
   // ───────────────────────────────────────────── drawing
   /** armour over his body and on his near shoulder: a champion's (nothing here) */
+  /** room above his head for what he wears on it */
+  protected crown = 0;
   protected mail(_g: CanvasRenderingContext2D, _j: Joints, _tone: (c: string) => string, _detail: boolean) { /* bare */ }
   protected pauldron(_g: CanvasRenderingContext2D, _j: Joints, _tone: (c: string) => string, _detail: boolean) { /* bare */ }
   drawBody(ctx: CanvasRenderingContext2D, fx: number, fy: number, c: Col) {
@@ -361,7 +374,7 @@ export class Dvarapala extends Enemy {
       fn();
       g.restore();
     };
-    const bx = fx - 80, by = fy - 92, bw = 160, bh = 106, rim = '#f2cf98';
+    const bx = fx - 80 - this.crown, by = fy - 92 - this.crown, bw = 160 + this.crown * 2, bh = 106 + this.crown, rim = '#f2cf98';
     type T = (c: string) => string;
 
     const leg = (g: CanvasRenderingContext2D, tone: T, cloth: string, skin: string, hip: Vec, kn: Vec, an: Vec, toe: Vec, toes: number) => {

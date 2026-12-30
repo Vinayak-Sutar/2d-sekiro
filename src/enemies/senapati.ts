@@ -17,7 +17,7 @@ const HP = 400, POSTURE = 330, REGEN = 15;
 const DEEP: Partial<Pose> = { lean: 0.72, chest: 0.26, head: -0.46, armF: -1.05, elbF: 0.16, sword: 2.86, edge: -1, armB: 1.0, elbB: 0.5, twist: -1.25, eye: 1 };
 const POISED: Partial<Pose> = { lean: 0.08, chest: 0.06, head: -0.04, armF: 0.7, elbF: 1.05, sword: -0.85, edge: 1, two: 1, twist: -0.2, eye: 1 };
 /** nearly sitting on his heel, the blade laid out behind him along the ground: then all the way round at the ankles */
-const MOW: Blow = {
+export const MOW: Blow = {
   hit: 54, next: 999, end: 96, dmg: 22, heavy: true, box: { ox: -20, oy: -22, w: 112, h: 22 },
   keys: [
     { t: 0, p: POISED, hip: 18.2, f: [9, 0], b: [-9, 0] },

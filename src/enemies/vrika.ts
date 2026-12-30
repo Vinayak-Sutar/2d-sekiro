@@ -25,9 +25,9 @@ import type { Actor, World } from '../world';
  *
  * **Reading him: the height of his body tells the answer.**
  *  - **He sinks to the ground** (belly and chin down in the sand, arms spread along it, trembling): a heavy low
- *    attack is coming and it can't be guarded (the 危). **Jump it.** Jump while he's close and Sen lands on his
- *    back and kicks off it as the blow passes: the jump counter, a big piece of his posture and a stagger.
- *  - **He rears up tall with his arms thrown wide** (the 危): the pounce. **Dash away.**
+ *    attack is coming and it can't be guarded (the sign). **Jump it.** Come down on his back and Sen cuts
+ *    along it and leaps off: the jump counter, a big piece of his posture and a stagger.
+ *  - **He rears up tall with his arms thrown wide** (the sign): the pounce. **Dash away.**
  *  - **An arm cocked behind his head, both arms up, or the head drawn back with the jaws open: deflect.**
  * And one rule for the fight: **while his moonlight is in the air, he does not come in.**
  *
@@ -38,10 +38,10 @@ import type { Actor, World } from '../world';
  * | Fang lunge (+snap)| head back, jaws wide                                    | deflect (and the snap)         |
  * | Turnabout         | Sen gets behind him: he spins with a backhand           | deflect                        |
  * | Pouncing dive     | he coils, arms up, and springs high onto Sen            | deflect as he lands            |
- * | Tide rake         | 危, sinks to the ground; then one arm sweeps low        | jump (the jump counter)        |
- * | Earth split       | 危, sinks to the ground; then rears and smashes the sand | jump (the counter, or the waves) |
+ * | Tide rake         | sign, sinks to the ground; then one arm sweeps low        | jump (the jump counter)        |
+ * | Earth split       | sign, sinks to the ground; then rears and smashes the sand | jump (the counter, or the waves) |
  * | Moon shards       | a leap up to your side; he hangs against the sky         | high guard (Up + toward + deflect) |
- * | Pounce            | 危, rears up tall, arms thrown wide                      | dash away                      |
+ * | Pounce            | sign, rears up tall, arms thrown wide                      | dash away                      |
  * | *P2* Frenzy, Moonfall, the rake's wave, a double dive, a second pounce, strings ending in a pounce or a split |
  */
 
@@ -193,14 +193,14 @@ const BLOWS: Record<BlowName, Blow> = {
     keys: [{ t: 0, p: {} }, { t: 9, p: { hx: 2, neck: 1.1, head: -0.3, jaw: 1, lean: 1.0 } }, { t: 17, p: { hx: 9, lean: 1.3, neck: 1.5, head: 0.1, jaw: 0.02 }, ease: easeOutCubic },
       { t: 34, p: { hx: 3, hy: -27, lean: 0.9, neck: 1.1, jaw: 0.2 } }],
   },
-  // 危 jump: sunk to the ground; then the near arm sweeps round, low, from behind him to far in front
+  // marked jump: sunk to the ground; then the near arm sweeps round, low, from behind him to far in front
   rake: {
     hit: 46, follow: 46, next: 30, dmg: 22, heavy: true, peril: 'sweep', low: true, lunge: 220, box: [-8, -24, 96, 24], sound: 'sandRake',
     keys: [...SINK, { t: 42, p: { ...LOW, hx: -6, aF: -1.6, eF: 0.1 } },
       { t: 47, p: { hx: 8, hy: -14, lean: 1.42, neck: 1.45, head: 0.15, jaw: 0.9, aF: 1.85, eF: 0.0, aB: 0.9, eB: 0.2, fF: 16, fB: -14, tail: 0.3 }, ease: easeOutCubic },
       { t: 66, p: { hx: 6, hy: -20, lean: 1.2, aF: 1.4, eF: 0.3, aB: 0.8 } }, { t: 78, p: { hy: -27, lean: 0.85, aF: 0.6, aB: 0.3, eF: 0.5 } }],
   },
-  // 危 jump: sunk to the ground; then up for an instant, and both fists into the sand: it splits both ways
+  // marked jump: sunk to the ground; then up for an instant, and both fists into the sand: it splits both ways
   quake: {
     hit: 48, follow: 48, next: 34, dmg: 22, heavy: true, peril: 'sweep', low: true, lunge: 0, box: [-40, -24, 80, 26], sound: 'sandRake',
     keys: [...SINK, { t: 42, p: { hx: -4, hy: -27, lean: 0.55, neck: 0.8, head: -0.25, jaw: 1, aF: -2.7, eF: 0.4, aB: -2.6, eB: 0.4, fF: 8, fB: -13, tail: 0.6 }, ease: easeOutCubic },
@@ -242,6 +242,7 @@ export class MoonRain implements Actor {
   private sides: number[];
   world: World | null = null;
   done = false;
+  roams = true;
   constructor(public owner: Enemy, n: number, private gap: number, private warn = 24) {
     let s = Math.random() < 0.5 ? -1 : 1;
     this.sides = Array.from({ length: n }, (_, i) => (i && Math.random() < 0.7 ? (s = -s) : s));
@@ -315,6 +316,9 @@ export class Vrika extends Enemy {
   private finalBlow = false;
   private pose: WPose = { ...STALK };
   private j: Joints = solveWolf(STALK);
+  mount = 'cut' as const;
+  /** on his back, between the shoulders: he goes on all fours for it */
+  perches() { const j = this.j, q = this.toWorld(add(add(j.chest, j.u, -5), j.f, -9.5)); return [{ x: q.x, y: q.y, r: 26 }]; }
   private keyFrom: WPose = { ...STALK };
   private string: BlowName[] = [];
   private then: 'pounce' | undefined;
@@ -336,9 +340,9 @@ export class Vrika extends Enemy {
   private time = 0;
   private eyes: Vec[] = [];
   private sash = 0;
-  private far = new RimLayer();
-  private body = new RimLayer();
-  private near = new RimLayer();
+  private far = new RimLayer(0.6);
+  private body = new RimLayer(0.6);
+  private near = new RimLayer(0.6);
 
   constructor(x: number, y: number) {
     super(x, y, 34, FULL_H, HP);
@@ -695,7 +699,7 @@ export class Vrika extends Enemy {
         break;
       }
       case 'pounce': {
-        // 危 dodge: reared up tall, arms thrown wide; then across at him with both hands
+        // marked dodge: reared up tall, arms thrown wide; then across at him with both hands
         const go = this.pounceGo();
         if (this.t === 0) { this.vx = -this.facing * 50; this.announcePerilous('grab', go + 4); sfx.play('snarl', 0.8); }
         if (this.t < go) { this.vx *= 0.9; if (this.t < go - 8) this.facePlayer(w); break; }

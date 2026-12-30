@@ -109,6 +109,7 @@ export class Gadadhar extends Enemy {
   protected plant = new Plant();
   protected pose: Pose = IDLE;
   protected joints: Joints = solve(IDLE);
+  perches() { return this.shoulders(this.joints, this.killScale); }
   protected from: Pose = IDLE;
   protected blend = 99;
   protected blendLen = 7;
@@ -128,9 +129,9 @@ export class Gadadhar extends Enemy {
   protected last = -1;
   protected jolt = 0;
 
-  protected far = new RimLayer();
-  protected body = new RimLayer();
-  protected front = new RimLayer();
+  protected far = new RimLayer(0.6);
+  protected body = new RimLayer(0.6);
+  protected front = new RimLayer(0.6);
 
   constructor(x: number, y: number) {
     super(x, y, 30, 58, 120);
@@ -199,6 +200,8 @@ export class Gadadhar extends Enemy {
     this.animate(w);
   }
 
+  /** his weapon under the hero's foot (after a stamp counter): how he is drawn, if he has a way of his own */
+  protected under(): Pose | null { return null; }
   think(w: World) {
     const adx = this.distX(w);
     switch (this.state) {
@@ -316,7 +319,7 @@ export class Gadadhar extends Enemy {
     } else {
       this.gait.release();
       target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : held ? drawing([SEIZED], 0, this.lead) : s === 'blow' ? drawing(this.current.keys, this.timeline(), this.lead)
-        : s === 'dead' ? (this.fell ? FALLEN[this.fell] : drawing([FELLED], 0, this.lead)) : s === 'stagger' ? drawing([REEL], 0, this.lead) : drawing([BROKEN], 0, this.lead);
+        : s === 'dead' ? (this.fell ? FALLEN[this.fell] : drawing([FELLED], 0, this.lead)) : s === 'stagger' ? this.under() ?? drawing([REEL], 0, this.lead) : drawing([BROKEN], 0, this.lead);
     }
     this.blend++;
     const k = clamp(this.blend / this.blendLen, 0, 1);

@@ -40,6 +40,8 @@ const WORTH: Record<string, [pran: number, gold: number]> = {
   'Maha Gadadhar': [220, 40], Pattadhar: [240, 40], Gajraj: [260, 40], Senapati: [420, 60],
   Husk: [20, 3], Spearman: [30, 4], Shadow: [35, 4], Ronin: [60, 8], 'Oni Monk': [70, 8], 'Shield Brute': [60, 6],
   Chamgadar: [10, 0], 'Matka Chor': [15, 0], Bichhu: [25, 3], Kathputli: [35, 5], Golandaz: [30, 6],
+  Khekda: [15, 0], Chhatri: [10, 0], Udan: [10, 0], Shekru: [15, 0], Khalashi: [30, 4], Dakait: [40, 8], Bandukchi: [40, 8], Bandar: [12, 0],
+  Chekavar: [230, 40], Karkata: [240, 40], Tandel: [260, 45], Kalinga: [420, 60], Rakhandar: [460, 70], Makara: [600, 100],
   'Lantern Archer': [25, 3], 'Kagerō': [300, 40], 'Jade Sentinel': [400, 50],
 };
 
@@ -49,6 +51,12 @@ export const RELICS: Record<string, { name: string; color: string }> = {
   'hook-branch': { name: 'Peacock Feather', color: '#3fb3a6' },
   shaft: { name: 'Bronze Temple Bell', color: '#d9a441' },
   crown: { name: 'Lotus Seal', color: '#e88aa0' },
+  tide: { name: 'Shell of the Low Tide', color: '#f3c9b0' },
+  treetop: { name: 'Double Coconut', color: '#b98a4a' },
+  'cliff-head': { name: 'Sea Eagle Feather', color: '#e9e2cf' },
+  urchins: { name: 'Black Pearl', color: '#8f86c8' },
+  crow: { name: 'Sailor\'s Compass', color: '#e0b357' },
+  sluice: { name: 'Gold Fanam', color: '#ffd35a' },
 };
 
 const GRAV = 900;

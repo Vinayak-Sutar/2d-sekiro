@@ -10,10 +10,11 @@ import { buildCourt } from './level/court';
 import { buildCanopy } from './level/canopy';
 import { buildCastle } from './level/castle';
 import { buildField } from './level/field';
+import { buildCoast } from './level/coast';
 import { buildShore } from './level/shore';
 import { buildRampart } from './level/rampart';
 import type { LevelDef } from './level/level01';
-import { nextPlace, place, LevelId } from './render/places';
+import { nextPlace, place, setPlace, LevelId } from './render/places';
 import { HEROES, HeroFigure, saveHero, savedHero, cycleHead, fitHead, headName } from './ui/heroes';
 import { Player } from './player/player';
 import { Paper } from './render/paper';
@@ -23,9 +24,11 @@ import { drawLesson } from './ui/lessonBox';
 import { drawPromptLine, drawSigns, glyph } from './ui/prompts';
 import { PadSetup } from './ui/padSetup';
 import { SpellBook } from './ui/spellBook';
+import { drawPerilLegend } from './ui/perilCue';
+import { BossList } from './ui/bossList';
 import { Debug } from './ui/debug';
 import { DevPanel } from './ui/dev';
-import { TouchControls, onHeadLabel, onPlaceLabel } from './ui/touch';
+import { TouchControls, onBossLabel, onHeadLabel, onPlaceLabel } from './ui/touch';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -35,23 +38,32 @@ const FONT = '"Palatino Linotype", "Book Antiqua", Georgia, serif';
 
 Player.look = savedHero();
 /** the levels: the flat jungle floor where everything is tried out, and the first level made to be played through */
-const LEVELS: Record<LevelId, () => LevelDef> = { jungle: buildJungle, court: buildCourt, canopy: buildCanopy, castle: buildCastle, field: buildField, shore: buildShore, rampart: buildRampart };
+const LEVELS: Record<LevelId, () => LevelDef> = { jungle: buildJungle, court: buildCourt, canopy: buildCanopy, castle: buildCastle, field: buildField, coast: buildCoast, shore: buildShore, rampart: buildRampart };
 const world = new World(LEVELS[place().level]());
 const paper = new Paper(ctx);
 const debug = new Debug();
-const dev = new DevPanel(world);
+const dev = new DevPanel(world, () => { if (!book.open && !padSetup.open && !world.talk) bosses.start(); });
 type Mode = 'title' | 'play' | 'pause';
 let mode: Mode = 'title';
 let titleT = 0;
 const padSetup = new PadSetup();
 const book = new SpellBook();
+/** the list of bosses: choosing one begins the game, if it has not begun, in front of him */
+const bosses = new BossList((b) => {
+  setPlace(b.place);
+  world.goTo(b, LEVELS[b.place]());
+  if (mode === 'title') { sfx.init(); setHero(); world.bare = false; }
+  mode = 'play';
+});
+/** one of the two sheets that cover the game while they are read */
+const sheet = { get open() { return book.open || bosses.open; }, tap(x: number, y: number) { if (book.open) book.tap(x, y); else if (bosses.open) bosses.tap(x, y); } };
 /** a line at the top of the screen about the controller, and how long it stays */
 const toast = { text: '', t: 0 };
 /** the chosen hero, as an index into HEROES */
 let pick = Math.max(0, HEROES.findIndex((h) => h.look === Player.look));
 const figures = [new HeroFigure('veer', 1), new HeroFigure('ira', -1)];
 world.bare = true;
-const touch = new TouchControls(() => world, () => mode, book);
+const touch = new TouchControls(() => world, () => mode, sheet);
 
 input.onGesture(() => sfx.init());
 window.addEventListener('keydown', (e) => {
@@ -93,11 +105,13 @@ function changePlace() {
 }
 // title screen: Enter begins; a click on the hero who is not chosen only chooses
 let enter = false, swallow = false;
-window.addEventListener('keydown', (e) => { if (e.code === 'Enter' && mode === 'title' && !padSetup.open && !book.open) enter = true; });
+window.addEventListener('keydown', (e) => { if (e.code !== 'Enter' || e.repeat) return; if (bosses.open) bosses.confirm(); else if (mode === 'title' && !padSetup.open && !book.open) enter = true; });
+canvas.addEventListener('mousemove', (e) => { if (bosses.open) bosses.hover(e.clientX, e.clientY); });
 canvas.addEventListener('mousedown', (e) => {
-  if (book.open) { if (e.button === 0) book.tap(e.clientX, e.clientY); return; }
+  if (sheet.open) { if (e.button === 0) sheet.tap(e.clientX, e.clientY); return; }
   if (mode === 'play' && world.talk) { if (e.button === 0) world.talk.tap(...toView(e.clientX, e.clientY)); return; }
   if (mode !== 'title' || e.button !== 0 || padSetup.open) return;
+  if (onBossLabel(e.clientX, e.clientY)) { swallow = true; bosses.start(); return; }
   if (onHeadLabel(e.clientX, e.clientY)) { swallow = true; changeHead(1); return; }
   if (onPlaceLabel(e.clientX, e.clientY)) { swallow = true; changePlace(); return; }
   const side = e.clientX < window.innerWidth / 2 ? 0 : 1;
@@ -106,7 +120,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 function step() {
-  input.pads.menu = mode !== 'play' || book.open;
+  input.pads.menu = mode !== 'play' || sheet.open;
   input.pads.book = book.open;
   input.poll();
   if (padSetup.open) { padSetup.step(); return; }
@@ -118,6 +132,8 @@ function step() {
     }
   }
   if (book.open) { book.step(); if (!book.open) swallow = false; return; }
+  if (bosses.open) { bosses.step(); if (!bosses.open) swallow = false; return; }
+  if ((input.pressed('bosses') || (mode !== 'play' && input.lastDevice === 'gamepad' && input.pressed('parry'))) && !world.talk) { bosses.start(); return; }
   if (input.pressed('book') && !world.talk) { book.start(); return; }
   if (mode !== 'play' && input.pressed('sheathe')) { padSetup.start(); return; }
   if (input.pressed('debug')) debug.toggle();
@@ -187,9 +203,9 @@ function render(alpha: number, realDt: number) {
   ctx.clip();
 
   ctx.save();
-  world.camera.close(ctx, mode === 'play' && !book.open && !world.lesson?.still ? alpha : 1);
-  (world.stage ?? world.back)?.drawBack(ctx, world.camera, viewW, VIEW_H, mode === 'pause' || book.open ? 0 : realDt);
-  world.draw(ctx, mode === 'play' && !book.open && !world.lesson?.still ? alpha : 1, (c) => debug.drawWorld(c, world), (c) => drawSigns(c, world));
+  world.camera.close(ctx, mode === 'play' && !sheet.open && !world.lesson?.still ? alpha : 1);
+  (world.stage ?? world.back)?.drawBack(ctx, world.camera, viewW, VIEW_H, mode === 'pause' || sheet.open ? 0 : realDt);
+  world.draw(ctx, mode === 'play' && !sheet.open && !world.lesson?.still ? alpha : 1, (c) => debug.drawWorld(c, world), (c) => drawSigns(c, world));
 
   world.stage?.drawFront?.(ctx, world.camera, viewW, VIEW_H);
   ctx.restore();
@@ -212,6 +228,7 @@ function render(alpha: number, realDt: number) {
   if (mode === 'pause') drawPause(viewW);
   if (padSetup.open) padSetup.draw(ctx, viewW, VIEW_H);
   if (book.open) book.draw(ctx, viewW, VIEW_H);
+  if (bosses.open) bosses.draw(ctx, viewW, VIEW_H);
   drawToast(viewW, realDt);
 }
 
@@ -287,6 +304,9 @@ function drawTitle(viewW: number) {
     drawPromptLine(ctx, viewW / 2, 200, '{jump} begin', 10, '#f7e6c6');
   }
   ctx.globalAlpha = 1;
+  // straight to a boss
+  if (touch.active) { ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center'; label('Boss arenas  ›', viewW / 2, 220, 13, '#ffab86'); }
+  else drawPromptLine(ctx, viewW / 2, 216, `{${input.lastDevice === 'gamepad' ? 'parry' : 'bosses'}}  boss arenas`, 11, '#ffab86');
   // what they wear on the head: click or tap it, or up / down
   ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center';
   label('worn on the head', viewW / 2, 240, 9, 'rgba(240,217,174,0.75)');
@@ -308,7 +328,8 @@ function drawPause(viewW: number) {
   ctx.textAlign = 'center';
   ctx.font = `italic 24px ${FONT}`;
   ctx.fillStyle = '#f3e7cc';
-  ctx.fillText('Paused', viewW / 2, touch.active ? 60 : 44);
+  ctx.fillText('Paused', viewW / 2, touch.active ? 60 : 48);
+  drawPerilLegend(ctx, viewW / 2, touch.active ? 26 : 16); ctx.textAlign = 'center';
   const onTouch = touch.active;
   const G = (a: Action) => input.pads.labels(a).join(' or ') || '—';
   const rows: [string, string, string][] = onTouch ? [
@@ -336,6 +357,7 @@ function drawPause(viewW: number) {
     ['Deathblow (his posture broken)', 'Attack', G('attack')],
     ['Spells, slots 1 to 4', '1 · 2 · 3 · 4', `${G('magic')} + ${(['s1', 's2', 's3', 's4'] as Action[]).map(G).join(' ')}`],
     ['Spell book: choose what goes in each slot', 'Tab', G('book')],
+    ['Boss list: straight into any boss\'s arena', 'B', `${G('parry')} here`],
     ['Earth Ripple · Rising Fang', 'E · R', 'put them in a slot'],
     ['Knives · sleep dart · smoke bomb · fire pot', '5 · 6 · 7 · 8  (G knives)', `${G('tools')} + ${(['t1', 't2', 't3', 't4'] as Action[]).map(G).join(' ')}`],
     ['Aim the fire pot (let go to throw)', 'hold 8, then mouse or W/S', `keep ${G('tools')} held, right stick`],
@@ -350,7 +372,7 @@ function drawPause(viewW: number) {
   ctx.fillStyle = '#e8b04a';
   ctx.textAlign = 'left';
   const x0 = viewW / 2 - 250;
-  const head = onTouch ? 76 : 66, gap = onTouch ? 10.2 : 11.9;
+  const head = onTouch ? 76 : 66, gap = onTouch ? 10.2 : 11.3;
   ctx.fillText('Action', x0, head); ctx.fillText(onTouch ? 'Touch' : 'Keyboard', x0 + 260, head); ctx.fillText(onTouch ? 'Tip' : 'Controller', x0 + 390, head);
   ctx.font = `italic 9px ${FONT}`;
   rows.forEach(([a, k, g], i) => {
@@ -372,7 +394,7 @@ function drawPause(viewW: number) {
 (window as unknown as { game: Record<string, unknown> }).game.tick = (n = 1, draw = true) => { for (let i = 0; i < n; i++) step(); if (draw) render(1, 1 / 60); };
 
 runLoop({
-  timeScale: (realDt) => (mode === 'play' && !book.open ? world.time.update(realDt) : 1),
+  timeScale: (realDt) => (mode === 'play' && !sheet.open ? world.time.update(realDt) : 1),
   step: () => { const t = performance.now(); step(); perf.stepMs = perf.stepMs * 0.9 + (performance.now() - t) * 0.1; },
   render: (a, dt) => { const t = performance.now(); render(a, dt); perf.renderMs = perf.renderMs * 0.9 + (performance.now() - t) * 0.1; },
 });

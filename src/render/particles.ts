@@ -1,6 +1,6 @@
 import { rand, Vec, TAU } from '../core/math';
 
-export type PType = 'ink' | 'spark' | 'dust' | 'ember' | 'chakra' | 'stone' | 'glow' | 'ash' | 'blood' | 'mist';
+export type PType = 'ink' | 'spark' | 'dust' | 'ember' | 'chakra' | 'stone' | 'glow' | 'ash' | 'blood' | 'mist' | 'drop';
 
 interface P {
   type: PType;
@@ -11,7 +11,7 @@ interface P {
 }
 
 const MAX = 1600;
-const ADDITIVE: Record<PType, boolean> = { ink: false, spark: true, dust: false, ember: true, chakra: true, stone: false, glow: true, ash: false, blood: false, mist: false };
+const ADDITIVE: Record<PType, boolean> = { ink: false, spark: true, dust: false, ember: true, chakra: true, stone: false, glow: true, ash: false, blood: false, mist: false, drop: false };
 
 /** A stain left where blood landed: an irregular blob that dries darker and fades. */
 interface Decal {
@@ -300,6 +300,12 @@ export class Particles {
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(p.x - p.vx * sl, p.y - p.vy * sl);
           ctx.stroke();
+          break;
+        }
+        case 'drop': { // water: round where it hangs, long where it flies
+          ctx.globalAlpha = Math.min(1, k * 2.5);
+          ctx.strokeStyle = p.color; ctx.lineWidth = p.size; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.022 + 0.01, p.y - p.vy * 0.022); ctx.stroke();
           break;
         }
         case 'mist': {

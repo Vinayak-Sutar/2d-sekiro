@@ -27,13 +27,14 @@ export interface LampDecor { x: number; y: number; chain: number }
 interface VineDecor { x: number; y: number; l: number; phase: number; leaves: number }
 /** a castle's chain, from a beam's end up to whatever it hangs from */
 interface ChainDecor { x: number; y0: number; y1: number }
-export type Skin = 'temple' | 'jungle' | 'castle' | 'field';
+export type Skin = 'temple' | 'jungle' | 'castle' | 'field' | 'coast';
 
 const SKINS = {
   temple: { fill: '#1a1613', face: 'rgba(78,68,58,0.8)', rim: '#8a7a63', rimW: 1.6, side: 'rgba(90,80,66,0.7)', grass: '#2f4335', beam: '#3b2c22', grain: '#7b6249' },
   jungle: { fill: '#17201a', face: 'rgba(66,92,60,0.85)', rim: '#86a84f', rimW: 2, side: 'rgba(84,116,70,0.7)', grass: '#355f2f', beam: '#2a2016', grain: '#6b5434' },
   castle: { fill: '#1c1519', face: 'rgba(112,84,72,0.42)', rim: '#d2a062', rimW: 1.8, side: 'rgba(160,120,82,0.6)', grass: '#6b4c3a', beam: '#3a2419', grain: '#8a5f3a' },
   field: { fill: '#2a1716', face: 'rgba(150,84,52,0.34)', rim: '#d98a4a', rimW: 2, side: 'rgba(190,110,66,0.6)', grass: '#5e3a22', beam: '#4a2f1e', grain: '#a8744a' },
+  coast: { fill: '#4a211b', face: 'rgba(206,110,70,0.42)', rim: '#f0d291', rimW: 2.4, side: 'rgba(222,134,86,0.7)', grass: '#5f8f3e', beam: '#5a3a24', grain: '#d3a062' },
 };
 
 /** a leaf as a path: from (x, y), `len` long, `w` wide, pointing at angle a */
@@ -189,16 +190,16 @@ export class LevelRenderer {
         c.grass.closePath();
       }
       if (this.skin === 'jungle' && hash2(tx * 5, ty * 3) < 0.45) this.fernTuft(c, tx, ty, x, y);
-      if (this.skin !== 'field' && hash2(tx * 3, ty * 7) < 0.12) c.lilies.push({ x: x + hash2(tx, 77) * TILE, y: y - 6 - hash2(tx, 78) * 4 });
+      if (this.skin !== 'field' && this.skin !== 'coast' && hash2(tx * 3, ty * 7) < 0.12) c.lilies.push({ x: x + hash2(tx, 77) * TILE, y: y - 6 - hash2(tx, 78) * 4 });
       // decorative hanging lamps are placed under ceilings instead (see below)
     }
     if (down) {
-      c.fill.moveTo(x, y + TILE - 4);
-      for (let i = 0; i <= TILE / seg; i++) {
+      c.fill.moveTo(x + TILE, y + TILE - 4); // (wound the same way as the block itself, or the two cut each other out)
+      for (let i = TILE / seg; i >= 0; i--) {
         const px = x + i * seg;
         c.fill.lineTo(px, y + TILE + hash2(px, 13) * 3);
       }
-      c.fill.lineTo(x + TILE, y + TILE - 4);
+      c.fill.lineTo(x, y + TILE - 4);
       c.fill.closePath();
       // roots / drips
       if (hash2(tx, ty * 5) < 0.35) {
@@ -213,17 +214,17 @@ export class LevelRenderer {
       for (let k = 1; k <= 5; k++) { if (this.map.get(tx, ty + k) === 0) space++; else break; }
       if (this.skin === 'jungle') {
         if (space >= 2 && hash2(tx * 13, ty * 17) < 0.4) this.vines.push({ x: x + hash2(tx, 91) * TILE, y: y + TILE, l: 20 + hash2(tx, ty * 3) * Math.min(space * 22, 110), phase: hash2(tx, ty) * 6, leaves: 4 + Math.floor(hash2(ty, tx) * 7) });
-      } else if (space >= 4 && hash2(tx * 13, ty * 17) < 0.07) {
+      } else if (this.skin !== 'coast' && space >= 4 && hash2(tx * 13, ty * 17) < 0.07) {
         this.lamps.push({ x: x + TILE / 2, y: y + TILE, chain: 16 + Math.floor(hash2(tx, ty) * 3) * 10 });
       }
     }
     if (left) {
-      c.fill.moveTo(x + 4, y);
-      for (let i = 0; i <= TILE / seg; i++) {
+      c.fill.moveTo(x + 4, y + TILE);
+      for (let i = TILE / seg; i >= 0; i--) {
         const py = y + i * seg;
         c.fill.lineTo(x - hash2(py, 17 + tx) * 2.6, py);
       }
-      c.fill.lineTo(x + 4, y + TILE);
+      c.fill.lineTo(x + 4, y);
       c.fill.closePath();
       c.sideRim.moveTo(x - 0.5, y + 2);
       c.sideRim.lineTo(x - 0.5 - hash2(tx, ty) * 1.5, y + TILE - 2);
@@ -334,6 +335,18 @@ export class LevelRenderer {
   }
 
   private buildSpike(c: Chunk, tx: number, ty: number, x: number, y: number) {
+    if (this.skin === 'coast') { // sea urchins, crowded together
+      for (let k = 0; k < 2; k++) {
+        const ux = x + 8 + k * 16 + (hash3(tx, ty, k) - 0.5) * 5, uy = y + TILE - 5, r = 6.5 + hash3(tx, ty, k + 3) * 2;
+        c.spikes.moveTo(ux + r, uy); c.spikes.arc(ux, uy, r, 0, Math.PI * 2);
+        for (let i = 0; i < 11; i++) {
+          const a = Math.PI + (i / 10) * Math.PI + (hash3(tx, i, k) - 0.5) * 0.16, l = 14 + hash3(tx, i, k + 6) * 8, ca = Math.cos(a), sa = Math.sin(a), at = (d: number, o: number): [number, number] => [ux + ca * d - sa * o, uy + sa * d * 0.95 + ca * o];
+          c.spikes.moveTo(...at(r - 2, 1.9)); c.spikes.lineTo(...at(l, 0)); c.spikes.lineTo(...at(r - 2, -1.9)); c.spikes.closePath();
+          c.spikeTips.moveTo(...at(l + 0.4, 0)); c.spikeTips.lineTo(...at(l - 5, 0.9)); c.spikeTips.lineTo(...at(l - 5, -0.9)); c.spikeTips.closePath();
+        }
+      }
+      return;
+    }
     const n = 3;
     for (let k = 0; k < n; k++) {
       const bx = x + (k + 0.5) * (TILE / n);
@@ -391,9 +404,9 @@ export class LevelRenderer {
       ctx.fill(c.leaves);
       ctx.fillStyle = '#6f9a45';
       ctx.fill(c.leavesLit);
-      ctx.fillStyle = this.skin === 'castle' ? '#3d4450' : '#211813';
+      ctx.fillStyle = this.skin === 'castle' ? '#3d4450' : this.skin === 'coast' ? '#2a1433' : '#211813';
       ctx.fill(c.spikes);
-      ctx.fillStyle = this.skin === 'castle' ? '#dfe6ee' : '#e8d6b0';
+      ctx.fillStyle = this.skin === 'castle' ? '#dfe6ee' : this.skin === 'coast' ? '#f3a6d0' : '#e8d6b0';
       ctx.fill(c.spikeTips);
     }
     if (this.skin === 'castle') this.drawCups(ctx, viewX, viewY, viewW, viewH);

@@ -1,4 +1,5 @@
 import type { Vec } from '../core/math';
+import { mark, markAxis, markPts } from '../render/solid';
 
 /**
  * Clean vector primitives for the silhouette style: no jitter, no boil.
@@ -9,6 +10,7 @@ import type { Vec } from '../core/math';
 export function capsule(ctx: CanvasRenderingContext2D, a: Vec, b: Vec, ra: number, rb: number) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const d = Math.hypot(dx, dy);
+  markAxis(a.x, a.y, b.x, b.y, Math.max(ra, rb));
   if (d <= Math.abs(ra - rb) + 0.01) {
     const big = ra > rb ? a : b, r = Math.max(ra, rb);
     ctx.moveTo(big.x + r, big.y);
@@ -26,11 +28,13 @@ export function capsule(ctx: CanvasRenderingContext2D, a: Vec, b: Vec, ra: numbe
 }
 
 export function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  mark(x - r, y - r, x + r, y + r);
   ctx.moveTo(x + r, y);
   ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
 export function ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, rot = 0) {
+  const s = Math.abs(Math.sin(rot)), c = Math.abs(Math.cos(rot)); mark(x - rx * c - ry * s, y - rx * s - ry * c, x + rx * c + ry * s, y + rx * s + ry * c);
   ctx.moveTo(x + Math.cos(rot) * rx, y + Math.sin(rot) * rx);
   ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
 }
@@ -40,6 +44,7 @@ export function smoothClosed(ctx: CanvasRenderingContext2D, pts: Vec[], tension 
   const n = pts.length;
   if (n < 3) return;
   const k = tension / 6;
+  markPts(pts);
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 0; i < n; i++) {
     const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
@@ -89,6 +94,7 @@ export function tube(ctx: CanvasRenderingContext2D, pts: Vec[], half: (i: number
   const n = pts.length;
   if (n < 2) return;
   const { l, r } = offsets(pts, half);
+  markPts(pts, half(0));
   smoothOpen(ctx, l, true);
   const tip = pts[n - 1], prev = pts[n - 2];
   const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x);

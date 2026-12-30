@@ -73,6 +73,8 @@ export const T = {
   shieldThrustMult: 3,         // a thrust: 22 x 3 = 66, through it in one
   shieldCutMult: 0.5,          // cuts: 6.5, 6.5, 12 for a whole combination, so about eight
   thrustPierceStagger: 34,    // a guard run through is open this long
+  pressedHits: 4,             // cuts in a row a boss takes with nothing deflected between them, before he turns one…
+  pressedMemory: 78,          // …when each follows the last within this many frames
   thrustMemory: 260,          // a duelist reads a second thrust within this many frames and turns it aside
   pogoVel: 560,
   /** Air attack auto-becomes a down-strike when a lantern/spike is this close below the feet. */
@@ -105,14 +107,27 @@ export const T = {
   mikiriStomp: 7,             // the foot lands on the blade
   mikiriFrames: 36,
   mikiriCut: 17,              // a long weapon pinned: the cut comes down off it on this frame
-  kickFrom: 6,                // the same for sweeps: jump, then jump (or attack) again = Jump Kick
-  kickUntil: 84,
-  kickReach: 96,              // how far Sen can spring onto the sweeper's head (px)
+  kickFrom: 6,                // a low marked blow is answered from on top of him: he has to be landed on, from this many frames after the sign…
+  kickUntil: 84,              // …until this one, or `kickAfter` frames after the blow: he is still down there, getting up
+  kickAfter: 34,
+  kickSteer: 46,              // coming down this close beside the place (px), with the stick towards it, his feet find it
+  mountStagger: 58,           // frames he reels once Sen is off him
   jumpKickPosture: 0.3,
   jumpGraceFrames: 8,         // a sweep still passes under Sen this long after landing
 
   // ── Stealth ─────────────────────────────────────────────
   sneakSpeed: 92,             // moving in stealth
+  // looking about: hold up or down, standing still
+  gazeWait: 20,               // frames held before the view moves
+  gazeUp: 124, gazeDown: 150, // how far it goes (px): he stays in the picture
+  // what a great beast's breath does (see combat/ailment)
+  ailBurst: 12, venomFrames: 300, chillFrames: 420, chillMult: 1.2,
+  auraOff: 560, auraTell: 54, auraOn: 440, auraFill: 0.62, auraShot: 30, // frames between, of warning, alight; and what it adds in a frame (100 = full)
+  // swimming
+  floatSpeed: 150,            // along the surface
+  swimSpeed: 158, swimAccel: 760, swimRest: 330,
+  swimKick: 300, swimKickCD: 24, // jump, under water: one strong stroke where he is going
+  breach: 560,                // a stroke that breaks the surface carries him out of it
   hideSight: 0.3,             // in stealth and still: how far foes see him (share of their usual range)
   sneakSight: 0.5,            // in stealth and moving
   hearRange: 92,              // footsteps, dashes and swings carry this far

@@ -365,6 +365,8 @@ const dvaraBack: Kill = {
 /** For foes of the old kind, who have no drawings of their own for this: they are only held, and fall at the end. */
 const genericFront: Kill = { ...padatiFront, foe: undefined, dies: 26 };
 
+const beastFront = (dx: number, at: [number, number]): Kill => ({ ...genericFront, path: genericFront.path.map(([t, x, y]) => [t, x + dx, y] as [number, number, number?]), beats: [{ t: 11, kind: 'cut', at, spray: [0.4, -1] }, { t: 22, kind: 'out', at: [at[0] - 6, at[1] + 10], spray: [0.6, -0.4] }] });
+
 export const KILLS: Record<string, Partial<Record<How, Kill>>> = {
   padati: { front: padatiFront, back: padatiBack },
   dhalait: { front: dhalaitFront, back: dhalaitBack },
@@ -374,6 +376,8 @@ export const KILLS: Record<string, Partial<Record<How, Kill>>> = {
   '': { front: genericFront },
   // the elephant is only on its knees: the hero stands at its head, and it is the driver he takes down
   gajraj: { front: { ...genericFront, path: genericFront.path.map(([t, x, y]) => [t, x - 44, y] as [number, number, number?]), beats: [{ t: 11, kind: 'cut', at: [58, 60], spray: [0.4, -1] }, { t: 22, kind: 'out', at: [40, 92], spray: [0.6, -0.4] }] } },
+  // the beasts of the coast: the crab on its back, the cobra with its head on the ground, the makara on its knees
+  karkata: { front: beastFront(-34, [44, 34]) }, kalinga: { front: beastFront(-38, [52, 26]) }, makara: { front: beastFront(-44, [58, 44]) },
   // the werewolf: he is only held; the hero keeps further off, for he is bigger
   vrika: { front: { ...genericFront, path: genericFront.path.map(([t, x, y]) => [t, x - 12, y] as [number, number, number?]) } },
 };

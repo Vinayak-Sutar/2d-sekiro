@@ -120,9 +120,9 @@ export class Dhalait extends Enemy {
   private deflects = 0; private deflectT = 0;
   /** how the shield hangs: its lean, and how much of its face is seen */
   private tilt = 0.05; private wide = 6;
-  private far = new RimLayer();
-  private body = new RimLayer();
-  private front = new RimLayer();
+  private far = new RimLayer(0.6);
+  private body = new RimLayer(0.6);
+  private front = new RimLayer(0.6);
   private dress: ReturnType<typeof dress>;
 
   constructor(x: number, y: number, seed?: number) {

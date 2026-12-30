@@ -15,11 +15,11 @@ export class DevPanel {
   private tab = document.getElementById('devtab');
   private syncs: (() => void)[] = [];
 
-  constructor(private w: World) {
+  constructor(private w: World, bosses: () => void) {
     if (!this.root) return;
     const root = this.root, d = w.dev;
-    try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); d.chakra = !!s.chakra; d.health = !!s.health; d.stock = !!s.stock; perilHints.on = !!s.hints; } catch { /* nothing saved */ }
-    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ chakra: d.chakra, health: d.health, stock: d.stock, hints: perilHints.on })); } catch { /* private window */ } };
+    try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); d.chakra = !!s.chakra; d.health = !!s.health; d.stock = !!s.stock; perilHints.on = !!s.hints; perilHints.tint = !!s.tint; } catch { /* nothing saved */ }
+    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ chakra: d.chakra, health: d.health, stock: d.stock, hints: perilHints.on, tint: perilHints.tint })); } catch { /* private window */ } };
 
     const add = (tag: string, text: string, to: HTMLElement = root) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
     const row = () => { const e = add('div', ''); e.className = 'row'; return e; };
@@ -32,6 +32,8 @@ export class DevPanel {
 
     const top = add('h4', 'Dev panel (F2)');
     button(top, '✕', () => this.toggle());
+    const b = row();
+    button(b, 'Boss arenas (B)', () => { this.toggle(); bosses(); });
     add('h5', 'Chakra');
     const c = row();
     button(c, 'Unlimited', () => { d.chakra = !d.chakra; keep(); }, () => d.chakra);
@@ -63,8 +65,9 @@ export class DevPanel {
 
     add('h5', 'Danger attacks');
     const dh = row();
+    button(dh, 'Coloured signs', () => { perilHints.tint = !perilHints.tint; keep(); }, () => perilHints.tint);
     button(dh, 'Danger hints', () => { perilHints.on = !perilHints.on; keep(); }, () => perilHints.on);
-    add('p', 'Off (as in Sekiro): only the red 危; read jump, Mikiri or dodge from the windup. On: coloured badges, the ground they cover and the answer over Sen.');
+    add('p', 'The red is his blow, the gold dot is you. Spear: dash in and step on it. Half moon: jump. Noose: dash away. Coloured signs: red, amber and violet as well. Danger hints: badges with words, and the key to press over your head.');
     add('h5', 'Spawn an enemy');
     for (const g of FOES) {
       add('p', g.head);

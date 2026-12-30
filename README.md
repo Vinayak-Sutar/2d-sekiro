@@ -27,6 +27,8 @@ At the far end of the yard is a pit of thorns, for the wind spell.
 | Deflect (tap) · Guard (hold) | Right click / L | LB |
 | High deflect · high guard (shots falling from the upper left or right) | W (+ A or D) with deflect | Stick up (and left or right) + LB |
 | Dash | Shift | B |
+| Look up · look down (standing still) | Hold W · hold S | Hold the stick up · down |
+| Swim: dive · strong stroke | Hold S at the surface · Space | Hold the stick down · A |
 | Ground sweep (under a guard; knocks light foes down) | S + attack | Stick down + RB |
 | Stealth: enter and creep about slowly | S | Stick down |
 | Leave stealth | W, jump or dash | Stick up, A or B |
@@ -37,7 +39,7 @@ At the far end of the yard is a pit of thorns, for the wind spell.
 | Aim the fire pot (let go to throw) | Hold 8, then the mouse or W / S | Keep LT held and use the right stick |
 | Spell book: choose which spells go in the four slots | Tab | Select |
 | Sword skills: Earth Ripple · Rising Fang | E · R | Put them in a spell slot |
-| Change the place: Jungle, Temple Court, the Canopy Climb, Castle Keep or Battlefield levels and the boss grounds (title and pause screen) | F | Y |
+| Change the place: Jungle, Temple Court, the Canopy Climb, Castle Keep, Battlefield or Samudra Kot levels and the boss grounds (title and pause screen) | F | Y |
 | Drink from the flask | Z | D-pad down |
 | Rest at a fire | W beside it | Stick up beside it |
 | Pause · Mute | Esc · M | Start |
@@ -93,24 +95,50 @@ Each stretch you win stays won if you fall. A champion's entrance plays once (ho
 
 ![The Battlefield](docs-battlefield.png)
 
+## Samudra Kot: a level by the sea
+Choose **Samudra Kot** in the same place. A shore under the Western Ghats, the caves beneath it, a ship in the strait, and a fort standing in the sea. The gate beside you opens only from the other side, so go **left** first.
+
+- **The sea carries you.** The tide lifts you out of the pools; strike a **bell** and the water comes when you call it.
+- **You can swim.** Out of your depth you swim on the surface. Hold down to dive, move in any direction, press jump for a strong stroke. Stroke up through the surface to leap out. Some things are only found down there; something large lives in the strait.
+- **Palms** bend when you stand on them: jump from the crown and they throw you.
+- **Blowholes** bubble, then blow. Ride them. Bounce off **jellyfish** with down + attack.
+- **The ferry** goes when you stand on it, and comes back when you wait at the jetty.
+- **Pirates** hold the strait: robbers who swing in on ropes, a gunner (send his ball back, or rush him while he loads), and a monkey that wants your purse. Beat Tandel's crew and he'll fight you.
+- **Don't live under the great beasts.** When a ring lights up round the cobra or Makara, staying inside fills a gauge over your head: venom, or cold. Step out, keep deflecting, or drink.
+- **Three champions:** Chekavar with a whip sword, Karkata the great crab, and Tandel with his ship's anchor.
+- **Three bosses behind the mist** (press up to go in): Kalinga the cobra, Rakhandar the watchman, and Makara. Two deathblows each, and a fire to rest at before each one.
+
+![Samudra Kot](docs-coast.png)
+
+## Straight to a boss
+Press **B** at any time (or choose **Boss arenas** on the title or pause screen; LB / L1 there on a controller) for a list of all twelve bosses. Choose one and you're in his ring. If you fall, you start again in front of him.
+
+## The three red signs
+Red means a guard won't stop it. **The red is his blow, the gold dot is you: go where the dot goes.**
+- **A spear, the dot on its shaft:** dash **into** it and step on it.
+- **A half moon, the dot above it:** jump, and land on him.
+- **A noose, the dot outside it:** dash away.
+
+Each has its own sound, and the pause screen shows all three. In the dev panel (F2), **Coloured signs** also gives each its own colour, and **Danger hints** adds words and the key to press.
+
 ## Vrika, the first boss
 Choose **Moonlit Shore** where you choose the place (F). A werewolf howls at the moon at the water's edge; walk up to him.
 
-Read his body. There's no coloured hint for which answer an attack needs, only a red 危 when it can't be guarded (as in Sekiro):
-- **He sinks low to the ground, growling:** a heavy low attack. **Jump.** Jump while you're close and you land on his back and kick off it: the **jump counter**, which staggers him and takes a big piece of his posture.
+Read his body, and the red sign when a blow can't be guarded (see [The three red signs](#the-three-red-signs)):
+- **He sinks low to the ground, growling:** a heavy low attack. **Jump.** Jump over it and come down on his back: the **jump counter**, which staggers him and takes a big piece of his posture.
 - **He rears up tall with his arms thrown wide:** dash away from the pounce.
 - **Arm cocked back high, arms straight up, or jaws open with the head pulled back:** deflect (L / RB). Deflecting the end of a string staggers him.
 - **Moon shards from above:** hold **Up** and toward him and deflect. The high guard sends them back into him. While his moonlight is in the air he stays back, so deal with the shards.
 - **Two deathblows.** After the first, the moon turns red and he comes back faster, with a frenzy, falling moonlight, a wave through the sand, a double dive and a second pounce.
 
-The jump counter works on every foe's low 危 attack. The dev panel's **Danger hints** button brings back the old coloured badges and on-screen answers.
+The jump counter works on every foe's half-moon attack, but only if you **land on him**: hold towards him as you jump. Veer drops onto him, and the landing is the blow. He leaps off backwards, or over the foe if you hold forward.
 
 ## Meghanada, the spear boss
 Choose **Storm Rampart** where you choose the place (F), or spawn him from the dev panel's Bosses row. A rakshasa prince stands on the wall of a golden city in a thunderstorm, his spear planted beside him; walk up to him.
 
-Read his body and the spear. There's no coloured hint, only a red 危 when a blow can't be guarded:
+Read his body and the spear. A red sign appears when a blow can't be guarded:
 - **The spear drawn back level at his hip, his free hand stretched out at you, the body coiled low:** the long thrust. **Dash into it.** Sen stamps the spear into the stone and, standing on it, cuts down at him: a big piece of his posture and his health.
-- **He drags the spear back along the floor and sinks wide and low, half turned, the blade lying on the stone behind his heels throwing sparks:** the swipe. **Jump.** Jumped close, it's the jump counter.
+- **He drags the spear back along the floor and sinks wide and low, half turned, the blade lying on the stone behind his heels throwing sparks:** the swipe. **Jump.** Land on him for the jump counter.
 - **He drives the spear into the stone and lets go, his claw raised high behind his head:** the grab. **Dash away from him** (a dash into it gets you caught). Caught, he lifts you by the throat and the storm goes through you. Either way he walks back to his spear afterwards, his back to you: hit him.
 - **The spear raised straight up and lightning strikes it:** he hurls the lightning along the floor. **Jump it.** While it's on the floor he stays back.
 - **Anything else** (spear cocked high over his shoulder, laid back across his shoulders, raised overhead in both hands, or spinning in front of him): **deflect**. Deflecting the end of a string, or his overhead smash, staggers him.
@@ -120,14 +148,14 @@ Read his body and the spear. There's no coloured hint, only a red 危 when a blo
   - He goes into a thundercloud and comes out behind you, already coiled for the thrust.
 
 ## Dodging
-The dash slips a blow only when it carries you **away** from the blow. Dash into a swing, a sweep, a grab or a bolt and it lands. Blows are for deflecting; the dash is for leaving. The one exception: dashing into a 危 thrust is the stamp counter.
+The dash slips a blow only when it carries you **away** from the blow. Dash into a swing, a sweep, a grab or a bolt and it lands. Blows are for deflecting; the dash is for leaving. The one exception: dashing into a thrust marked with the spear is the stamp counter.
 
 ## Flask, tools and resting
 Healing and tools are limited. Resting at a fire gives everything back: health, chakra, flask and tools. The foes come back too, and you can't sit down while anyone is after you. A new wave waits for you to leave the fire.
 
 | Carried | Uses | What it does |
 |---|---|---|
-| Amrit Flask | 3 | Heals half your health. Being hit while you drink spoils it, but the drink isn't lost. |
+| Amrit Flask | 3 | Heals half your health and clears venom and cold. Being hit while you drink spoils it, but the drink isn't lost. |
 | Throwing Knives | 5 | Three at once. In the air he somersaults and throws them down at the foe. |
 | Sleep Dart | 3 | Kneel, raise the bamboo pipe, blow. The foe sleeps until you hit him or he wakes by himself. A small foe asleep can be silently killed from any side. |
 | Smoke Bomb | 2 | Foes lose sight of you and stumble about coughing. Run, or get behind one for a silent kill. |

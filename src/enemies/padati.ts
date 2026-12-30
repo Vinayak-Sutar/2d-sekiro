@@ -98,15 +98,15 @@ export class Padati extends Enemy {
   private key = '';
   protected clock = Math.floor(Math.random() * 200);
   private drawnFacing = 1;
-  private lead = true;
+  protected lead = true;
   protected blow: BlowName = 'swing';
   protected cd = Math.round(rand(30, 60));
   /** trails behind him when he moves: the turban's loose end */
-  private lag = 0;
+  protected lag = 0;
 
-  private far = new RimLayer();
-  private body = new RimLayer();
-  private front = new RimLayer();
+  private far = new RimLayer(0.6);
+  private body = new RimLayer(0.6);
+  private front = new RimLayer(0.6);
   protected dress: ReturnType<typeof dress>;
 
   constructor(x: number, y: number, seed?: number) {
@@ -221,6 +221,8 @@ export class Padati extends Enemy {
     if (t >= b.end) { this.cd = Math.round(rand(40, 90)); this.setState('stance'); }
   }
 
+  /** how he stands in a state only his kind has */
+  protected own(_s: string): Pose | null { return null; }
   // ───────────────────────────────────────────── moving
   private animate() {
     this.clock++;
@@ -248,7 +250,7 @@ export class Padati extends Enemy {
       target = sl ? drawing(sl.kill.foe!, sl.t, this.lead) : held ? drawing([SEIZED], 0, this.lead)
         : s === 'blow' ? drawing(BLOWS[this.blow].keys, this.t, this.lead)
         : s === 'down' ? this.onTheGround() : s === 'dead' ? (this.fell ? FALLEN[this.fell] : FLAT)
-        : s === 'broken' ? drawing([BROKEN], 0, this.lead) : drawing([REEL], 0, this.lead);
+        : s === 'broken' ? drawing([BROKEN], 0, this.lead) : this.own(s) ?? drawing([REEL], 0, this.lead);
     }
     this.blend++;
     const k = clamp(this.blend / this.blendLen, 0, 1);
@@ -347,7 +349,7 @@ export class Padati extends Enemy {
   }
 
   /** A broad face with a full moustache and a short beard, under a big wound turban with a loose end. */
-  private head(g: CanvasRenderingContext2D, j: Joints, tone: (c: string) => string, detail: boolean) {
+  protected head(g: CanvasRenderingContext2D, j: Joints, tone: (c: string) => string, detail: boolean) {
     const { SKIN, SKIN_SHADE, TURBAN, TURBAN_SHADE } = this.dress, L = this.looks!;
     if (!detail) fillWith(g, tone(SKIN_SHADE), () => capsule(g, vadd(j.neck, vmul(j.uUp, -1.2)), vadd(j.head, vmul(j.uUp, -0.6)), 2.1, 1.9));
     g.save();

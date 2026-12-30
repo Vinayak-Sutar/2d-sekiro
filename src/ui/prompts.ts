@@ -7,7 +7,7 @@ import type { World } from '../world';
 const GLYPHS: Record<Device, Partial<Record<Action, string>>> = {
   keyboard: {
     left: 'A', right: 'D', up: 'W', down: 'S', jump: 'Space', attack: 'L-Click', parry: 'R-Click', dash: 'Shift',
-    skill: 'I', heal: 'Z', ripple: 'E', fang: 'R', s1: '1', s2: '2', s3: '3', s4: '4', magic: '1-4', t1: '5', t2: '6', t3: '7', t4: '8', tools: '5-8', book: 'Tab', hook: 'F', sheathe: 'T', pause: 'Esc', debug: 'F1',
+    skill: 'I', heal: 'Z', ripple: 'E', fang: 'R', s1: '1', s2: '2', s3: '3', s4: '4', magic: '1-4', t1: '5', t2: '6', t3: '7', t4: '8', tools: '5-8', book: 'Tab', bosses: 'B', hook: 'F', sheathe: 'T', pause: 'Esc', debug: 'F1',
   },
   gamepad: { left: '◀', right: '▶', up: '▲', down: '▼' }, // the rest depends on the pad: see padGlyph
   touch: {

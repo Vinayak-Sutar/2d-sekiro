@@ -6,6 +6,7 @@ import { DIM } from './skeleton';
 import type { Pose, Joints } from './skeleton';
 import { capsule, circle, ellipse, offsets, smoothClosed, smoothOpen, tuft } from './shapes';
 import { Air, Ribbon } from './cloth';
+import { begin, fillSolid, form, markPts } from '../render/solid';
 
 /**
  * The two young warriors: Veer and Ira.
@@ -98,6 +99,8 @@ export interface BodyFrame {
   pose: Pose; j: Joints;
   vx: number; vy: number;
   onGround: boolean; clinging: boolean;
+  /** he is swimming: cloth has no weight, and trails in the water behind him */
+  under?: boolean;
   /** the head is turned to look behind him */
   lookBack?: boolean;
   time: number; dt: number;
@@ -113,6 +116,8 @@ export type Tone = (c: string) => string;
 export class RimLayer {
   cv = document.createElement('canvas');
   c = this.cv.getContext('2d')!;
+  /** `solid`: how round everything in it is drawn (0 = flat, as the hero is: his shading is in his picture) */
+  constructor(private solid = 0) {}
 
   draw(main: CanvasRenderingContext2D, bx: number, by: number, bw: number, bh: number,
     paint: (c: CanvasRenderingContext2D, tone: Tone) => void, flash: string | null, rim: string, rimW: number, bounce: string | null) {
@@ -133,12 +138,15 @@ export class RimLayer {
     c.globalAlpha = 1;
     c.clearRect(0, 0, W, H);
     c.setTransform(m.a, m.b, m.c, m.d, m.e - X0, m.f - Y0);
-    paint(c, () => rim);
+    form.sil = form.quick; paint(c, () => rim); form.sil = false;
     c.globalCompositeOperation = 'source-atop';
     c.save();
     c.translate(LX * rimW, LY * rimW);
+    form.on = !flash && this.solid > 0; form.k = this.solid;
     paint(c, ink);
+    form.on = false;
     c.restore();
+    if (this.solid > 0 && !flash) this.turn(W, H, Math.hypot(m.a, m.b));
     if (bounce) {
       const g = c.createLinearGradient(0, by, 0, by + bh);
       g.addColorStop(0.5, 'rgba(0,0,0,0)');
@@ -152,22 +160,34 @@ export class RimLayer {
     main.drawImage(this.cv, 0, 0, W, H, X0, Y0, W, H);
     main.restore();
   }
+
+  /** The whole of it turns away from the light at its far edge: a soft shadow inside the outline, below and behind. (At half the size: it is soft, and a quarter of the work.) */
+  private turn(W: number, H: number, z: number) {
+    const s = SHADE, c = this.c, w = Math.ceil(W / 2), h = Math.ceil(H / 2); if (s.cv.width < w || s.cv.height < h) { s.cv.width = Math.max(s.cv.width, w); s.cv.height = Math.max(s.cv.height, h); }
+    const q = s.c; q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-over'; q.globalAlpha = 1; q.clearRect(0, 0, w, h); q.fillStyle = '#1a1440'; q.fillRect(0, 0, w, h);
+    q.globalCompositeOperation = 'destination-out'; const d = 1.7 * z * this.solid; // (what the light reaches is cut out of it, three times, further and further in)
+    for (const [k, a] of [[1, 0.42], [0.62, 0.5], [0.28, 0.72]]) { q.globalAlpha = a; q.drawImage(this.cv, 0, 0, w * 2, h * 2, -LX * d * k, -LY * d * k, w, h); }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-atop'; c.globalAlpha = 0.5; c.drawImage(s.cv, 0, 0, w, h, 0, 0, w * 2, h * 2); c.restore();
+  }
 }
+const SHADE = { cv: document.createElement('canvas'), c: null as unknown as CanvasRenderingContext2D }; SHADE.c = SHADE.cv.getContext('2d')!;
 
 export const P = (o: Vec, f: Vec, fa: number, u: Vec, ua: number): Vec => ({ x: o.x + f.x * fa + u.x * ua, y: o.y + f.y * fa + u.y * ua });
 export const norm = (v: Vec): Vec => { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
 export const mid = (a: Vec, b: Vec, k: number): Vec => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
 
 export function fillWith(c: CanvasRenderingContext2D, col: string, build: () => void) {
+  if (form.on) { begin(); c.beginPath(); build(); fillSolid(c, col); return; }
   c.fillStyle = col;
   c.beginPath();
   build();
   c.fill();
 }
 export function polyFill(c: CanvasRenderingContext2D, pts: Vec[], col: string) {
-  fillWith(c, col, () => { c.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) c.lineTo(p.x, p.y); c.closePath(); });
+  fillWith(c, col, () => { markPts(pts); c.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) c.lineTo(p.x, p.y); c.closePath(); });
 }
 export function line(c: CanvasRenderingContext2D, pts: Vec[], col: string, w: number) {
+  if (form.sil && w < 3) return;
   c.strokeStyle = col; c.lineWidth = w;
   c.beginPath(); smoothOpen(c, pts); c.stroke();
 }
@@ -573,11 +593,13 @@ export class Warrior {
       flutter: lookConfig.flutter,
       groundY: f.groundY,
     };
+    if (f.under) { air.windX = -f.vx * 0.55 + Math.sin(time * 0.9) * 9; air.windY = -f.vy * 0.55 - 10; }
     const yaw = f.pose.yaw;
     const root = P(j.neck, j.fUp, -2.6, j.uUp, 0.2);
     // the Wanderer's cloak is heavy wool, not a scarf: it hangs, swings and trails low instead of flying like a flag
     const wool = outfit.head === 'wanderer' && this.look === 'veer', rib = this.cape.rib;
     rib.gravity = wool ? 2100 : 520; rib.drag = wool ? 6.4 : 4.4; rib.flutterAmp = wool ? 60 : 105; // (heavier than his own fall, or it floats up off him)
+    if (f.under) { rib.gravity = 26; rib.drag = 7; rib.flutterAmp = 26; }
     // falling, the weight keeps it from standing on end: most of the draught pushes it back, not up
     const capeAir = wool ? { ...air, windY: air.windY + this.draught * 0.4, windX: air.windX - f.facing * this.draught * 0.25 } : air;
     this.cape.rib.update(this.toWorld(f, root), capeAir, dt);

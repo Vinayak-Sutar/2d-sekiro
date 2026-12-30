@@ -13,9 +13,9 @@ export type Action =
   | 'left' | 'right' | 'up' | 'down'
   | 'jump' | 'attack' | 'parry' | 'dash' | 'skill' | 'heal'
   | 'ripple' | 'fang' | 's1' | 's2' | 's3' | 's4' | 'magic' | 't1' | 't2' | 't3' | 't4' | 'tools' | 'book' | 'hook' | 'sheathe'
-  | 'pause' | 'debug';
+  | 'pause' | 'debug' | 'bosses';
 
-export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'fang', 's1', 's2', 's3', 's4', 'magic', 't1', 't2', 't3', 't4', 'tools', 'book', 'hook', 'sheathe', 'pause', 'debug'];
+export const ACTIONS: Action[] = ['left', 'right', 'up', 'down', 'jump', 'attack', 'parry', 'dash', 'skill', 'heal', 'ripple', 'fang', 's1', 's2', 's3', 's4', 'magic', 't1', 't2', 't3', 't4', 'tools', 'book', 'hook', 'sheathe', 'pause', 'debug', 'bosses'];
 export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 const KEYMAP: Record<string, Action> = {
@@ -33,10 +33,11 @@ const KEYMAP: Record<string, Action> = {
   Digit5: 't1', Digit6: 't2', Digit7: 't3', Digit8: 't4', KeyG: 't1',
   KeyE: 'ripple', KeyR: 'fang',
   Tab: 'book',
+  KeyB: 'bosses',
   KeyF: 'hook', KeyO: 'hook',
   KeyT: 'sheathe',
   // legacy: skill button + direction
-  KeyI: 'skill', KeyB: 'skill',
+  KeyI: 'skill',
   KeyZ: 'heal', KeyU: 'heal', KeyN: 'heal',
   Escape: 'pause', KeyP: 'pause',
   F1: 'debug', Backquote: 'debug',

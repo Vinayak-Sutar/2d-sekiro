@@ -13,7 +13,7 @@ import type { World } from '../world';
  * Oni Monk: a huge armoured brute with an iron kanabo. Hitting it doesn't make it flinch.
  * - Two-swing club string, then a delayed overhead crash. All of it can be deflected, and each
  *   deflect costs it heavy posture. Deflect the crash and it reels.
- * - Perilous grab (危: dodge away or through it). If it catches Sen it lifts and slams him.
+ * - Perilous grab (sign: dodge away or through it). If it catches Sen it lifts and slams him.
  * - Perilous stomp: a ground wave both ways. Jump it, or strike from above for a jump kick.
  * Its health is huge but its posture recovers slowly. You win by deflecting, not by chipping.
  */

@@ -94,7 +94,7 @@ export class Gajraj extends Enemy implements Champion {
   private string: string[] = []; private idx = 0; private hold = 0; private cd = 46; private last = ''; private since = 0;
   private acting = false; private speed = 0; private stuckT = 0; private flip = 0; private landed = false; private shaken = 0;
   private rider = true;
-  private far = new RimLayer(); private body = new RimLayer(); private skull = new RimLayer();
+  private far = new RimLayer(1); private body = new RimLayer(1); private skull = new RimLayer(1);
 
   constructor(x: number, y: number) {
     super(x, y, 100, 104, 500);
@@ -315,6 +315,12 @@ export class Gajraj extends Enemy implements Champion {
     return { x: ox + dx * c - dy * s, y: oy + dx * s + dy * c + r.dy };
   }
   private neck(): Vec { return this.on(24, -112); }
+  mount = 'stamp' as const;
+  /** its forehead, or its back behind the driver */
+  perches() {
+    const r = this.rig, H = this.headAt(), a = r.hr + r.tilt * 0.6, h = { x: H.x + 2 + Math.sin(a) * 27, y: H.y - Math.cos(a) * 27 }, b = this.on(-26, -116), at = (v: Vec, w: number) => ({ x: this.cx + this.facing * v.x, y: this.feetY + v.y, r: w });
+    return [at(h, 20), at(b, 32)];
+  }
   private headAt(): Vec { const r = this.rig, p = this.on(58, -92); return { x: p.x + r.hx, y: p.y + r.hy }; }
 
   drawBody(ctx: C, fx: number, fy: number, c: Col) {

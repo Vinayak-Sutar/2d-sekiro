@@ -6,7 +6,6 @@ import { T } from '../tuning';
 import { SLOTS, inSlot } from '../skills/slots';
 import { TOOLS, flask, toolAt } from '../tools/pouch';
 import { drawSpellIcon } from '../render/spellIcons';
-import type { SpellBook } from './spellBook';
 import type { World } from '../world';
 
 /**
@@ -70,7 +69,10 @@ type Settings = { size: number; opacity: number };
 const STORE = 'ink-ember-touch';
 
 /** The title screen's headwear label, in the middle between the two heroes. */
-export const onHeadLabel = (x: number, y: number) => Math.abs(x - window.innerWidth / 2) < Math.max(70, window.innerHeight * 0.22) && y > window.innerHeight * 0.62 && y < window.innerHeight * 0.79;
+export const onHeadLabel = (x: number, y: number) => Math.abs(x - window.innerWidth / 2) < Math.max(70, window.innerHeight * 0.22) && y > window.innerHeight * 0.635 && y < window.innerHeight * 0.79;
+
+/** The one above it, which opens the list of bosses. */
+export const onBossLabel = (x: number, y: number) => Math.abs(x - window.innerWidth / 2) < Math.max(70, window.innerHeight * 0.22) && y > window.innerHeight * 0.565 && y <= window.innerHeight * 0.635;
 
 /** And the one below it, for the place they fight in. */
 export const onPlaceLabel = (x: number, y: number) => Math.abs(x - window.innerWidth / 2) < Math.max(70, window.innerHeight * 0.22) && y >= window.innerHeight * 0.79 && y < window.innerHeight * 0.92;
@@ -93,7 +95,7 @@ export class TouchControls {
   private pauseBtns: { id: string; label: string; x: number; y: number; w: number; h: number }[] = [];
   private t = 0;
 
-  constructor(private getWorld: () => World, private getMode: () => 'title' | 'play' | 'pause', private book: SpellBook) {
+  constructor(private getWorld: () => World, private getMode: () => 'title' | 'play' | 'pause', private book: { readonly open: boolean; tap(x: number, y: number): void }) {
     try { Object.assign(this.settings, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* defaults */ }
     this.btns = BTNS.map((b) => ({ ...b, x: 0, y: 0, r: 0, pointer: null, flash: 0 }));
     this.cv = document.createElement('canvas');
@@ -216,7 +218,7 @@ export class TouchControls {
     const lesson = mode === 'play' ? this.getWorld().lesson : null;
     if (lesson?.still && !this.inPauseBtn(x, y)) { this.releaseAll(); lesson.tap(); return; }
     if (mode === 'title') {
-      const side: Action = onHeadLabel(x, y) ? 'down' : onPlaceLabel(x, y) ? 'hook' : x < this.w / 2 ? 'left' : 'right'; // a tap chooses a hero; a second tap on the same one begins
+      const side: Action = onBossLabel(x, y) ? 'bosses' : onHeadLabel(x, y) ? 'down' : onPlaceLabel(x, y) ? 'hook' : x < this.w / 2 ? 'left' : 'right'; // a tap chooses a hero; a second tap on the same one begins
       input.setTouch(side, true);
       setTimeout(() => input.setTouch(side, false), 60);
       this.enterFullscreen();
@@ -316,6 +318,7 @@ export class TouchControls {
       if (b.id === 'head') { input.setTouch('down', true); setTimeout(() => input.setTouch('down', false), 60); }
       if (b.id === 'place') { input.setTouch('hook', true); setTimeout(() => input.setTouch('hook', false), 60); }
       if (b.id === 'book') { input.setTouch('book', true); setTimeout(() => input.setTouch('book', false), 60); }
+      if (b.id === 'bosses') { input.setTouch('bosses', true); setTimeout(() => input.setTouch('bosses', false), 60); }
       if (b.id === 'size-') this.settings.size = Math.max(0.75, +(this.settings.size - 0.1).toFixed(2));
       if (b.id === 'size+') this.settings.size = Math.min(1.35, +(this.settings.size + 0.1).toFixed(2));
       if (b.id === 'op-') this.settings.opacity = Math.max(0.25, +(this.settings.opacity - 0.1).toFixed(2));
@@ -421,7 +424,7 @@ export class TouchControls {
     });
     // resume + fullscreen
     const ry = y + bh + 10;
-    const names: [string, string][] = [['resume', 'Resume'], ['book', 'Spells'], ['hero', 'Other hero'], ['head', headName()], ['place', place().name]];
+    const names: [string, string][] = [['resume', 'Resume'], ['book', 'Spells'], ['bosses', 'Bosses'], ['hero', 'Other hero'], ['head', headName()], ['place', place().name]];
     if (document.fullscreenEnabled && !document.fullscreenElement) names.push(['fs', 'Full screen']);
     const rw = Math.min(u * 2.6, (this.w - this.safe.l - this.safe.r - 24) / names.length - 12);
     const btns = names.map(([id, label], i): [string, string, number] => [id, label, this.w / 2 + (i - names.length / 2) * (rw + 12) + 6]);
@@ -489,7 +492,7 @@ export class TouchControls {
         if (peril === 'grab') return { color: PERIL.grab.color, text: 'DODGE', pulse: true, dim: false };
         return { ...none, dim: p.dashCD > 0, ring: p.dashCD > 0 ? 1 - p.dashCD / T.dashCooldownFrames : undefined };
       case 'jump':
-        if (peril === 'sweep') return { color: PERIL.sweep.color, text: p.kickTarget(w) ? 'KICK!' : 'JUMP!', pulse: true, dim: false };
+        if (peril === 'sweep') return { color: PERIL.sweep.color, text: p.footholdBelow(w) ? 'LAND!' : 'JUMP!', pulse: true, dim: false };
         return none;
       case 'attack':
         if (p.findDeathblow(w)) return { color: '#ff3b26', text: 'DEATHBLOW', pulse: true, dim: false };

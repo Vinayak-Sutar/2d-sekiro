@@ -107,6 +107,15 @@ export class Battle {
     this.ram = this.open || this.rammed ? null : new Ram((def.ram + 0.5) * TILE, this.ground((def.ram + 0.5) * TILE));
     this.prepare();
   }
+  /** Straight into this champion's ring (the boss list): all that comes before it is won, and he has been seen coming in. */
+  enter(who: string): boolean {
+    const w = this.w, n = this.def.beats.findIndex((b) => b.boss?.who === who); if (n < 0 || this.at > n) return false;
+    const b = this.def.beats[n], f = this.def.beats.slice(0, n).reverse().find((q) => q.fire !== undefined)?.fire, fire = f !== undefined ? w.shrines[f] : null;
+    if (fire) { for (const s of w.shrines) s.lit = s === fire; w.checkpoint = fire.seat; }
+    this.at = n; this.met.add(n); this.muster(); w.allies = [];
+    const x = (Math.max(b.go, b.boss!.x0 + 5) + 0.5) * TILE; w.player.place(x, this.ground(x)); w.player.facing = 1;
+    return true;
+  }
   /** The next stretch belongs to a champion: he is there already, or else some of the men are, and he is not far off. */
   private prepare() {
     const w = this.w, d = this.beat?.boss;

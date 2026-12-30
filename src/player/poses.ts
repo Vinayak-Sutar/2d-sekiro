@@ -4,6 +4,7 @@ import { IDLE, Key, Pose, mixPose, pose, track } from './monkeyRig';
 import { ATTACKS, DRIVE, attackPose } from './combat';
 import { READY_HIP, READY_LIFT } from '../character/gait';
 import { DIM, legIK } from '../character/skeleton';
+import { divePose, mountPose } from './mount';
 import type { Player } from './player';
 import { drawing } from '../enemies/keyed';
 
@@ -36,6 +37,12 @@ export const TUCKED = pose({
   ground: false, lean: 0.75, chest: 0.4, head: 0.1,
   legF: 1.65, kneeF: 1.9, footF: 0.4, legB: 1.3, kneeB: 1.8, footB: 0.5,
   armF: -0.5, elbF: 0.6, sword: 2.85, armB: 0.9, elbB: 1.1, twist: -0.2, pelv: 0.4,
+});
+/** the same backwards, off somebody's back: knees drawn right up, the free hand on the shins, the chin in */
+const TUCKED_BACK = pose({
+  ground: false, lean: 0.12, chest: 0.42, head: -0.35,
+  legF: 2.15, kneeF: 2.3, footF: 0.7, legB: 1.95, kneeB: 2.25, footB: 0.7,
+  armF: -0.35, elbF: 0.5, sword: 2.7, armB: 1.35, elbB: 0.35, twist: -0.3, pelv: 0.4,
 });
 /** falling: opened out again, one leg long under him and the other trailing, both arms carried up by the air, the blade high behind */
 export const FALL = pose({
@@ -314,13 +321,7 @@ function statePose(p: Player, raw: boolean, tOverride?: number): Pose {
       ps.ground = p.onGround;
       return ps;
     }
-    case 'kick':
-      // knees to the chest over the sweep, then one heel driven straight down with the whole body above it
-      return track(tA, [
-        [0, { ground: false, lean: 0.35, chest: 0.2, head: -0.1, legF: 1.7, kneeF: 2.3, footF: 0, legB: 1.1, kneeB: 2.2, armF: -0.9, elbF: 0.4, sword: 2.9, armB: -1.0, elbB: 0.3, eye: 1 }],
-        [5, { ground: false, lean: 0.25, chest: 0.18, head: 0.1, legF: 1.75, kneeF: 2.35, footF: -0.2, legB: 1.0, kneeB: 2.25, armF: -1.3, elbF: 0.3, sword: 3.05, armB: -1.5, elbB: 0.3, eye: 1 }],
-        [8, { ground: false, lean: -0.16, chest: 0.05, head: 0.4, legF: 0.28, kneeF: 0.04, footF: -0.1, legB: 1.35, kneeB: 2.2, armF: -1.7, elbF: 0.2, sword: 3.3, edge: -1, armB: -1.9, elbB: 0.2, eye: 1 }, easeOutCubic],
-      ]);
+    case 'kick': return mountPose(p.mounting?.style ?? 'heel', tA);
     case 'grapple': {
       // the free hand throws, then holds the rope; the body trails it like a pulled kite,
       // knees tucked and the blade held back along the forearm
@@ -348,6 +349,20 @@ function statePose(p: Player, raw: boolean, tOverride?: number): Pose {
   }
 }
 
+/**
+ * In the water. Going nowhere he treads it, upright, hands sculling. Going somewhere he lies along his way: the free arm
+ * reaches, pulls down past the hip and comes forward again close to the body; the sword arm trails, blade back along
+ * his side; the legs beat behind him, from the hip, one a little after the other.
+ */
+function swimPose(p: Player, time: number): Pose {
+  const k = smooth(p.swimK), s = (p.stroke % 1) * Math.PI * 2, tr = time * 3.1;
+  const pull = Math.sin(s), arm = 1.5 + 1.25 * Math.cos(s); // 2.75 = straight ahead over his head, 0.25 = by the hip
+  const tread: Pose = { ...IDLE, ground: false, lean: 0.1, chest: 0.06, head: -0.1, legF: 0.62 + 0.3 * Math.sin(tr), kneeF: 0.95 - 0.35 * Math.cos(tr), legB: 0.02 - 0.3 * Math.sin(tr), kneeB: 0.85 + 0.35 * Math.cos(tr), footF: 0.8, footB: 0.8, armF: -0.55 + 0.14 * Math.sin(tr), elbF: 0.7, sword: 2.5, armB: 1.0 + 0.3 * Math.sin(tr + 0.6), elbB: 0.75 + 0.3 * Math.cos(tr), twist: -0.3, pelv: 0.3 };
+  const kick = Math.sin(s * 2), flow: Pose = { ...IDLE, ground: false, lean: 0.05, chest: -0.05 + 0.05 * pull, head: -0.34, legF: 0.08 + 0.34 * kick, kneeF: 0.24 + 0.24 * Math.max(0, -kick), legB: -0.02 - 0.34 * kick, kneeB: 0.24 + 0.24 * Math.max(0, kick), footF: 1.1, footB: 1.1, armF: -0.18 + 0.06 * pull, elbF: 0.14, sword: 1.66, edge: -1, armB: arm, elbB: 0.25 + 0.85 * Math.max(0, -pull), twist: -0.35 + 0.3 * pull, pelv: 0.25 - 0.12 * pull, eye: 0 };
+  const ps = mixPose(tread, flow, k); ps.rot = p.swimA * k + 0.03 * Math.sin(tr) * (1 - k); ps.lift = Math.sin(tr) * 0.8 * (1 - k) + (p.diving ? 0 : -3 * k + Math.sin(s) * 0.9 * k);
+  return ps;
+}
+
 function locomotion(p: Player, raw: boolean): Pose {
   if (p.flourish > 0) return deflectPose(p);
 
@@ -355,6 +370,7 @@ function locomotion(p: Player, raw: boolean): Pose {
   if (p.clinging) {
     return cling(p.gripT, time, clamp(p.vy / 160, 0, 1));
   }
+  if (p.diving || (p.afloat && p.onGround)) return swimPose(p, time);
   if (!p.onGround) {
     // Three things shape a leap: where it is in its arc, whether he is travelling, and how near the ground is.
     const k = p.airK, run = smooth(p.airRun);
@@ -363,15 +379,16 @@ function locomotion(p: Player, raw: boolean): Pose {
     const push = 1 - smooth((p.airT - 2) / 7);
     if (push > 0) ps = mixPose(ps, mixPose(PUSH_UP, PUSH, run), push);
     if (p.airNear > 0) ps = mixPose(ps, mixPose(REACH_DOWN, REACH, run), smooth(p.airNear));
+    if (p.dive > 0) ps = mixPose(ps, divePose(p.diveAs), smooth(p.dive));
     // a long drop: the arms are carried up by the air and waver
-    const rush = smooth((p.vy - 260) / 240) * (1 - p.airNear);
+    const rush = smooth((p.vy - 260) / 240) * (1 - p.airNear) * (1 - p.dive);
     ps.armB += rush * (0.45 + 0.06 * Math.sin(time * 15)); ps.armF -= rush * (0.2 + 0.05 * Math.sin(time * 13 + 1));
     // steering: he leans the way he is being turned, and the legs trail
     ps.lean += 0.16 * p.airPull; ps.legF -= 0.14 * p.airPull; ps.legB -= 0.14 * p.airPull;
     if (p.flipT > 0) {
       // a somersault: fold tight, over once, and open again well before the ground
       const f = 1 - p.flipT / p.flipLen;
-      ps = mixPose(ps, TUCKED, smooth(Math.min(f / 0.25, (1 - f) / 0.4)));
+      ps = mixPose(ps, p.flipDir < 0 ? TUCKED_BACK : TUCKED, smooth(Math.min(f / (p.flipDir < 0 ? 0.16 : 0.25), (1 - f) / 0.4)));
       ps.rot = smooth(f) * Math.PI * 2 * p.flipDir;
     }
     return ps;

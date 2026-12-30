@@ -28,11 +28,11 @@ import type { Actor, World } from '../world';
  *
  * **Reading him** (the Dvarapala's rule holds: he draws the spear back, holds it as long as he likes, and from the
  * moment his front foot lifts the blow lands exactly 20 frames later):
- *  - **The spear drawn far back at his hip, level, his free hand stretched out at you, the body coiled** (+危):
+ *  - **The spear drawn far back at his hip, level, his free hand stretched out at you, the body coiled** (+sign):
  *    the long thrust. **Dash into it**: Sen steps aside, stamps the shaft into the stone and, standing on it, cuts
  *    down at him (`stampCut`).
- *  - **He crouches right down, the spear trailing behind him with its point grinding on the stone** (+危): the low
- *    sweep. **Jump it**; jumped close, it's the jump counter.
+ *  - **He crouches right down, the spear trailing behind him with its point grinding on the stone** (+sign): the low
+ *    sweep. **Jump it**; land on him, and it's the jump counter.
  *  - **Spear raised straight to the sky and lightning strikes it**: the bolt. It runs along the floor: **jump it**.
  *  - **Anything else** (cocked at the shoulder, laid back over the shoulders, raised overhead in both hands,
  *    spinning in front of him): **deflect**.
@@ -116,7 +116,7 @@ const BLOWS: Record<BlowName, SBlow> = {
     keys: [K(0, TW, 17.6, 2, [9, 0], [-9, 0]), K(12, { ...TW, armF: 1.3 }, 18.6, 0.4, [13, 5], [-9, 0], easeInOut), K(17, { ...TW, armF: 1.6, lean: 0.2 }, 17.4, 3, [16, 0], [-8, 0], easeInOut),
       K(22, TW_OUT, 16.6, 4.6, [16, 0], [-8, 0]), K(28, { ...TW_OUT, armF: 1.2 }, 16.8, 4.4, [16, 0], [-8, 0]), K(42, STANCE, 18, 2, [12, 0], [-7, 0], easeInOut)],
   },
-  // 危 jump: the swipe. The spear dragged back along the stone, wide and low, back half turned; then round along the floor
+  // marked jump: the swipe. The spear dragged back along the stone, wide and low, back half turned; then round along the floor
   low: {
     hit: 48, next: 56, end: 78, dmg: 24, reach: 64, peril: 'sweep', low: true, box: { ox: -24, oy: -22, w: 128, h: 22 },
     keys: [K(0, STANCE, 18.2, 0, [9, 0], [-9, 0]), K(8, { ...SWIPE_WIND, armF: 0.55, elbF: 0.4, sword: 1.1, twist: -0.3, lean: 0.3 }, 14.4, 0, [12, 0], [-12, 0], easeInOut),
@@ -125,7 +125,7 @@ const BLOWS: Record<BlowName, SBlow> = {
       K(48, SWIPE_OUT, 10.6, 4, [21, 0], [-13, 0]), K(54, { ...SWIPE_OUT, armF: 1.6, sword: -0.1 }, 11, 4.4, [21, 0], [-13, 0], easeOutCubic), K(64, SWIPE_OUT, 11.6, 4, [21, 0], [-13, 0]),
       K(78, STANCE, 18, 2, [12, 0], [-7, 0], easeInOut)],
   },
-  // 危 dodge away: the spear driven into the stone and let go; the claw drawn back; then he lunges to seize Sen's throat
+  // marked dodge away: the spear driven into the stone and let go; the claw drawn back; then he lunges to seize Sen's throat
   seize: {
     hit: 46, next: 999, end: 72, dmg: 8, reach: 30, peril: 'grab', lunge: 340, plant: true, box: { ox: 2, oy: -64, w: 46, h: 52 },
     keys: [K(0, STANCE, 18.2, 0, [9, 0], [-9, 0]), K(4, { ...PLANT, armF: 0.3, elbF: 1.7 }, 18.8, 0, [9, 0], [-9, 0], easeOutCubic), K(8, PLANT, 17.6, 0.5, [10, 0], [-9, 0], easeInOut),
@@ -133,7 +133,7 @@ const BLOWS: Record<BlowName, SBlow> = {
       K(36, { ...CLAW_WIND, armF: -2.5, lean: 0.5 }, 15.4, -1.6, [15, 5], [-12, 0], easeInOut), K(41, { ...CLAW_WIND, armF: -1.0, elbF: 0.9, lean: 0.55 }, 14.6, 3, [20, 0], [-10, 0], easeInOut),
       K(46, CLAW_OUT, 14.4, 7, [22, 0], [-8, 0]), K(54, { ...CLAW_OUT, armF: 1.6 }, 14.6, 6.6, [22, 0], [-8, 0]), K(72, EMPTY, 17.6, 3, [13, 0], [-7, 0], easeInOut)],
   },
-  // 危 the long thrust: coiled, the spear back at his hip and his hand out at you; then he and the spear cross the floor
+  // marked the long thrust: coiled, the spear back at his hip and his hand out at you; then he and the spear cross the floor
   thrust: {
     hit: 50, next: 70, end: 82, dmg: 28, reach: 96, peril: 'thrust', lunge: 560, kind: 'thrust', box: { ox: 0, oy: -50, w: 126, h: 22 },
     keys: [K(0, STANCE, 18.2, 0, [9, 0], [-9, 0]), K(8, { ...COIL, armF: -0.3, elbF: 1.2, armB: 0.9 }, 17.4, -0.8, [9, 0], [-9, 0]), K(20, COIL, 15, -3, [10, 0], [-11, 0], easeInOut),
@@ -305,6 +305,7 @@ export class Meghanada extends Enemy {
   private plant = new Plant();
   private pose: Pose = IDLE;
   private joints: Joints = solve(IDLE);
+  perches() { return this.shoulders(this.joints, SCALE); }
   private from: Pose = IDLE;
   private blend = 99;
   private blendLen = 7;
@@ -343,9 +344,9 @@ export class Meghanada extends Enemy {
   private sway = 0;
   private time = 0;
 
-  private far = new RimLayer();
-  private body = new RimLayer();
-  private front = new RimLayer();
+  private far = new RimLayer(0.6);
+  private body = new RimLayer(0.6);
+  private front = new RimLayer(0.6);
 
   constructor(x: number, y: number) {
     super(x, y, 28, 64, HP);

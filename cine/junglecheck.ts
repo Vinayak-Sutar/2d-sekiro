@@ -50,10 +50,10 @@ const run: Record<string, () => void> = {
   },
   drum() {
     p.place(yard.left + 144, yard.floorY); step(60); snap('drum');
-    const shown: [string, string][] = [['Soldiers', 'New'], ['Small creatures', 'Small'], ['Champions', 'Champions'], ['Bosses', 'Bosses'], ['A training post', 'Practice']];
+    const shown: [string, string][] = [['Soldiers', 'New'], ['Small creatures', 'Small'], ['Champions', 'Champions'], ['Bosses', 'Bosses'], ['A training post', 'Practice'], ['Its creatures', 'Coast'], ['Its champions', 'Coast champions'], ['Its bosses', 'Coast bosses']];
     for (const [head, group] of shown) for (const [name, type] of FOES.find((f) => f.head === group)!.list) {
       if (type === 'kagero' || type === 'sentinel') continue;
-      w.clearFoes(); p.setState('normal'); p.hp = T.maxHp; meet('drum'); toAsk(); answer(head); toAsk(); if (name === 'Maha Gadadhar') snap('choose'); answer(name); step(40);
+      w.clearFoes(); p.setState('normal'); p.hp = T.maxHp; meet('drum'); toAsk(); if (head.startsWith('Its')) { answer('From the coast'); toAsk(); } answer(head); toAsk(); if (name === 'Maha Gadadhar') snap('choose'); answer(name); step(40);
       ok(!w.talk && w.enemies.length === 1, `${name} comes`); const e = w.enemies[0];
       w.dev.health = true; for (let i = 0; i < 260; i++) { step(); if (e.cx < yard.left || e.cx > yard.right) { ok(false, `${name} stays in the yard`); break; } } w.dev.health = false;
       if (name === 'Gajraj (elephant)') snap('fight');

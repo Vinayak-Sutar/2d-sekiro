@@ -47,6 +47,8 @@ export class MahaGadadhar extends Gadadhar implements Champion {
   private acting = false;
   private down = -1;
   private final = false;
+  mount = 'stamp' as const;
+  roams = true;
   constructor(x: number, y: number) {
     super(x, y);
     this.name = 'Maha Gadadhar';
@@ -133,8 +135,8 @@ export class MahaGadadhar extends Gadadhar implements Champion {
       const r = 12 + (REACH - 12) * (this.down / 12), o = { damage: LEAP.dmg, perilous: 'sweep' as const, unblockable: true, parryable: false, kind: 'heavy' as const, kby: -250, hitstop: 8, shake: 0.4 };
       this.emit(w, r - 34, -20, 44, 20, { ...o, kbx: this.facing * 240 }); this.emit(w, -r - 10, -20, 44, 20, { ...o, kbx: -this.facing * 240 });
       this.down++;
-      if (this.down === 13) this.perilousT = 999;
     }
+    if (t === LAND + 40) this.perilousT = 999; // (until then he is still down there with it: he can be landed on)
     if (t >= LEAP.end) { this.cd = 46; this.setState('stance'); }
   }
   private leapV = 0;

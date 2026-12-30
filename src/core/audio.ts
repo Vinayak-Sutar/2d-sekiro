@@ -1,3 +1,6 @@
+/** Sounds that have to be heard over a great blow, or a fight. */
+const LOUD: Partial<Record<SfxName, number>> = { warnThrust: 2.1, warnGrab: 1.6, plates: 2.4, ribbon: 2, straw: 2.2, anklets: 2.8, claw: 2.2, yelp: 2.4, scales: 1.3 };
+
 /**
  * WebAudio sound effects: synthesized layers (oscillators and filtered noise) plus a small set of
  * recorded CC0 blade samples (public/sfx, see public/sfx/LICENSE.txt) for the metal of sword on sword.
@@ -14,9 +17,11 @@ export type SfxName =
   | 'jump' | 'land' | 'dash' | 'wallGrab' | 'pogo'
   | 'wood' | 'split' | 'knife' | 'stick' | 'puff' | 'smoke' | 'cough' | 'fuse' | 'clay' | 'cork' | 'drink' | 'rest'
   | 'roots' | 'lift' | 'frost' | 'shatter' | 'gust'
+  // the coast
+  | 'splash' | 'surge' | 'spout' | 'bubble' | 'bell' | 'chain' | 'veil'
   | 'sign' | 'inhale' | 'fireBlow' | 'fireBoom'
   | 'ripple' | 'bolt' | 'boltBurst' | 'rising' | 'heal' | 'chakra' | 'fizzle'
-  | 'hurt' | 'enemyDie' | 'windup' | 'redWarn' | 'warnThrust' | 'warnSweep' | 'alert' | 'shoot' | 'counter'
+  | 'hurt' | 'enemyDie' | 'windup' | 'redWarn' | 'warnThrust' | 'warnSweep' | 'warnGrab' | 'alert' | 'shoot' | 'counter'
   | 'gate' | 'roar' | 'shrine' | 'death' | 'slam'
   // what a level gives back
   | 'voice' | 'coin' | 'pran' | 'relic' | 'pot'
@@ -27,6 +32,8 @@ export type SfxName =
   | 'howl' | 'growl' | 'bite' | 'sandRake' | 'snarl' | 'thunder' | 'zap' | 'crackle'
   // posture duel
   | 'postureBreak' | 'deflected' | 'deathblow' | 'mikiri' | 'guardBreak'
+  // the jump counter: the blow itself, and what each of them is made of (combat/jumpCounter)
+  | 'stomp' | 'oof' | 'plates' | 'ribbon' | 'straw' | 'anklets' | 'scales' | 'claw' | 'yelp'
   // small foley
   | 'step' | 'skid' | 'scrape' | 'cloth' | 'sheathe' | 'slide' | 'draw' | 'chime'
   // blood and the grappling hook
@@ -225,7 +232,7 @@ class Sfx {
   play(name: SfxName, intensity = 1) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const r = 0.92 + Math.random() * 0.16; // pitch variance so repeats don't fatigue
-    const k = intensity * this.far;
+    const k = intensity * this.far * (LOUD[name] ?? 1);
     if (k < 0.02) return;
     switch (name) {
       case 'swish':
@@ -474,6 +481,34 @@ class Sfx {
         this.nz('highpass', 3600, 1800, 0.6, 0.5, 0.14 * k, 0.05, 0.1);
         this.nz('bandpass', 1900 * r, 1250, 14, 0.6, 0.35 * k, 0.1, 0.12);
         break;
+      case 'splash': // something goes in: a slap, a hollow, and what falls back
+        this.nz('lowpass', 2600 * r, 300, 0.7, 0.16, 0.8 * k);
+        this.osc('sine', 210 * r, 60, 0.16, 0.35 * k, 0.01);
+        this.nz('highpass', 2600, 4200, 0.5, 0.42, 0.24 * k, 0.07, 0.04);
+        break;
+      case 'surge': // the sea turning: one long wave in, and its hiss over the sand
+        this.nz('lowpass', 260, 900, 0.6, 2.4, 0.5 * k, 0, 0.9);
+        this.nz('highpass', 1800, 3600, 0.4, 2.0, 0.12 * k, 0.7, 0.6);
+        break;
+      case 'spout': // a blowhole: the rock coughs, and water stands up
+        this.osc('sine', 95, 42, 0.4, 0.7 * k);
+        this.nz('bandpass', 500 * r, 2400, 0.6, 0.9, 0.8 * k, 0, 0.05);
+        this.nz('highpass', 3000, 5200, 0.4, 0.9, 0.2 * k, 0.1, 0.1);
+        break;
+      case 'bubble':
+        for (let i = 0; i < 3; i++) this.osc('sine', (260 + 130 * i) * r, (420 + 190 * i) * r, 0.07, 0.12 * k, i * 0.06);
+        break;
+      case 'bell': // temple bronze, struck hard
+        for (const [m, v] of [[1, 0.4], [2.02, 0.22], [2.98, 0.16], [4.2, 0.08]] as const) this.osc('sine', 330 * m, 329 * m, 2.6 / m, v * k, 0, 0.002);
+        this.nz('bandpass', 3200, 2000, 3, 0.06, 0.3 * k);
+        break;
+      case 'chain':
+        for (let i = 0; i < 5; i++) this.nz('bandpass', (2600 + 700 * (i % 3)) * r, 2100, 9, 0.05, 0.42 * k, i * 0.045);
+        break;
+      case 'veil': // passing through the mist: breath, and a far low choir
+        this.nz('bandpass', 700, 1500, 0.8, 1.5, 0.3 * k, 0, 0.5);
+        for (const f of [147, 220, 294]) this.osc('sine', f, f * 1.01, 1.9, 0.07 * k, 0.1, 0.6);
+        break;
       case 'frost':
         this.nz('highpass', 3200, 6500, 0.8, 0.5, 0.36 * k, 0, 0.03);
         this.nz('bandpass', 900, 300, 0.9, 0.35, 0.3 * k);
@@ -615,6 +650,46 @@ class Sfx {
         this.nz('lowpass', 1800, 200, 0.8, 0.2, 0.7 * k);
         this.osc('triangle', 2093, 2050, 0.45, 0.22 * k, 0.03, 0.002);
         break;
+      case 'stomp': // both feet: a crack, a drop that is felt more than heard, and a struck bowl, two notes rising, that belongs to nothing else
+        this.sample('cut', 0.72, 0.34 * k, { hp: 500, maxDur: 0.14 });
+        this.nz('highpass', 2600, 1400, 0.8, 0.035, 0.75 * k, 0, 0.001);
+        this.osc('sine', 172 * r, 34, 0.38, 0.9 * k, 0, 0.002);
+        this.osc('triangle', 96 * r, 38, 0.2, 0.55 * k, 0, 0.002);
+        this.nz('lowpass', 1600, 110, 0.9, 0.22, 0.85 * k, 0, 0.002);
+        for (const [f, d, v] of [[587, 0.03, 0.2], [880, 0.1, 0.24]] as const) { this.osc('triangle', f, f * 0.995, 0.55, v * k, d, 0.002); this.osc('sine', f * 2.01, f * 2, 0.32, v * 0.5 * k, d, 0.002); }
+        break;
+      case 'oof': // the breath knocked out of a man. k = how high his voice is
+        this.osc('sawtooth', 205 * k * r, 92 * k, 0.24, 0.42, 0, 0.012); this.osc('triangle', 410 * k * r, 180 * k, 0.2, 0.32, 0, 0.012);
+        this.nz('bandpass', 880 * k, 420 * k, 3.2, 0.24, 1.0, 0, 0.012); this.nz('highpass', 2600, 1800, 0.7, 0.16, 0.2, 0.09, 0.03);
+        break;
+      case 'plates': // a coat of iron, every piece of it against the next
+        for (let i = 0; i < 6; i++) this.osc('triangle', (1180 + 390 * ((i * 5) % 6)) * r, (1080 + 380 * ((i * 5) % 6)) * r, 0.09 + 0.03 * (i % 3), 0.17 * k * (1 - i * 0.1), i * 0.026, 0.001);
+        this.nz('bandpass', 3300, 1900, 2.4, 0.16, 0.5 * k, 0, 0.002);
+        break;
+      case 'ribbon': { // a belt of spring steel let go: it sings, and shivers as it sings
+        for (let i = 0; i < 9; i++) { const f = (i % 2 ? 1460 : 1120) * r * (1 + i * 0.02); this.osc('triangle', f, f * 1.12, 0.055, 0.24 * k * (1 - i / 10), i * 0.042, 0.002); this.osc('sine', f * 2.76, f * 2.9, 0.05, 0.1 * k * (1 - i / 10), i * 0.042, 0.002); }
+        this.nz('bandpass', 5200, 3000, 5, 0.4, 0.2 * k, 0, 0.003);
+        break;
+      }
+      case 'straw': // dry plaited leaf, crushed
+        for (let i = 0; i < 9; i++) this.nz('bandpass', (2300 + Math.random() * 2600) * r, 1500, 2.6, 0.04 + Math.random() * 0.03, 0.62 * k * (1 - i * 0.07), i * 0.021, 0.001);
+        this.nz('lowpass', 1100, 300, 0.8, 0.16, 0.35 * k);
+        break;
+      case 'anklets': // a hundred little brass bells, shaken once
+        for (let i = 0; i < 16; i++) { const f = 3100 + Math.random() * 2500; this.osc('sine', f, f * 0.998, 0.13 + Math.random() * 0.12, 0.09 * k * (1 - i / 22), 0.02 + i * 0.019 + Math.random() * 0.012, 0.001); }
+        this.nz('bandpass', 6400, 5200, 4, 0.34, 0.16 * k, 0.02, 0.01);
+        break;
+      case 'scales': // horn against horn: a wet crunch, and the ripple of it down a long body
+        this.nz('lowpass', 2100, 240, 1.4, 0.13, 0.9 * k, 0, 0.002); this.osc('square', 150 * r, 60, 0.09, 0.13 * k);
+        for (let i = 0; i < 8; i++) this.nz('bandpass', (1500 + 210 * i) * r, 1000 + 150 * i, 7, 0.035, 0.6 * k * (1 - i / 11), 0.05 + i * 0.024, 0.001);
+        break;
+      case 'claw': // the wind out of a big animal, its claws skidding
+        this.nz('lowpass', 900, 160, 1.2, 0.24, 0.8 * k, 0, 0.004); this.nz('bandpass', 3400 * r, 1700, 5, 0.2, 0.36 * k, 0.05, 0.01);
+        break;
+      case 'yelp': // a hound's cry, cut short, and the growl it turns into
+        this.osc('sawtooth', 430 * r, 980 * r, 0.07, 0.2 * k, 0, 0.005); this.osc('sawtooth', 960 * r, 330 * r, 0.24, 0.22 * k, 0.07, 0.004); this.osc('triangle', 1900 * r, 680 * r, 0.2, 0.12 * k, 0.07, 0.004);
+        this.nz('bandpass', 1700, 800, 2.4, 0.26, 0.3 * k, 0.03, 0.01); this.osc('sawtooth', 105 * r, 66, 0.4, 0.16 * k, 0.27, 0.05);
+        break;
       case 'guardBreak':
         this.osc('square', 300 * r, 70, 0.3, 0.22 * k);
         this.osc('triangle', 820, 500, 0.3, 0.2 * k);
@@ -629,17 +704,20 @@ class Sfx {
         this.osc('sawtooth', 167, 158, 0.35, 0.12 * k);
         this.nz('bandpass', 700, 500, 3, 0.3, 0.15 * k);
         break;
-      case 'warnThrust':
-        // a blade's whine climbing to a point
-        this.osc('sawtooth', 150, 160, 0.3, 0.12 * k);
-        this.osc('square', 620, 1240, 0.16, 0.05 * k);
-        this.osc('square', 930, 1860, 0.16, 0.05 * k, 0.13);
+      case 'warnThrust': // two notes of steel, climbing to a point
+        this.osc('sawtooth', 160, 150, 0.32, 0.12 * k); this.nz('bandpass', 700, 500, 3, 0.26, 0.1 * k);
+        this.osc('square', 660, 1240, 0.14, 0.075 * k, 0, 0.003); this.osc('square', 990, 1960, 0.17, 0.085 * k, 0.12, 0.003); this.osc('triangle', 1960, 1940, 0.24, 0.12 * k, 0.24, 0.003);
         break;
-      case 'warnSweep':
-        // two low drum beats rolling downward: "feet!"
-        this.osc('sine', 190, 70, 0.22, 0.55 * k);
-        this.osc('sine', 150, 55, 0.26, 0.55 * k, 0.12);
-        this.nz('bandpass', 900, 260, 1.4, 0.32, 0.16 * k);
+      case 'warnSweep': // two low drum beats rolling downward: "feet!"
+        this.osc('sawtooth', 160, 150, 0.32, 0.1 * k);
+        this.osc('sine', 200, 70, 0.22, 0.7 * k); this.osc('sine', 156, 52, 0.28, 0.75 * k, 0.13);
+        this.osc('triangle', 400, 150, 0.1, 0.22 * k); this.osc('triangle', 320, 110, 0.12, 0.24 * k, 0.13);
+        this.nz('bandpass', 900, 260, 1.4, 0.34, 0.2 * k);
+        break;
+      case 'warnGrab': // a rope pulled tight: it creaks shut, and the note over it falls
+        this.osc('sawtooth', 160, 150, 0.32, 0.12 * k);
+        for (let i = 0; i < 6; i++) this.nz('bandpass', 1500 - i * 130, 1300 - i * 130, 9, 0.032, 0.75 * k, i * (0.052 - i * 0.003), 0.001);
+        this.osc('triangle', 740, 392, 0.4, 0.16 * k, 0.02, 0.02); this.osc('sine', 372, 196, 0.42, 0.18 * k, 0.02, 0.02);
         break;
       case 'alert':
         this.osc('triangle', 880, 1320, 0.09, 0.14 * k);

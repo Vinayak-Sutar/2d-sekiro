@@ -27,6 +27,9 @@ import { Loot, Purse } from './level/loot';
 import { CanopyBack } from './render/canopyArt';
 import { CastleBack } from './render/castleArt';
 import { FieldBack } from './render/fieldArt';
+import { CoastBack } from './coast/back';
+import type { Works } from './level/works';
+import type { BossStop } from './level/bosses';
 import { Battle } from './battle/battle';
 import { drawSoldier } from './battle/sketch';
 import { Npc } from './npc/npc';
@@ -62,6 +65,8 @@ export class World {
   /** a battle (src/battle): the men on his side, and what runs it */
   allies: Enemy[] = [];
   battle: Battle | null = null;
+  /** the level's moving parts (src/coast) */
+  works: Works | null = null;
   /** the ally whose turn it is: what he swings is meant for soldiers only */
   swinging: Enemy | null = null;
   projectiles: Projectile[] = [];
@@ -99,6 +104,8 @@ export class World {
   readonly tally = { deaths: 0, wins: 0 };
   anchors!: Anchor[];
   private hookLook = 0;
+  /** held up or down while he stands (or sits) still: the view goes there, so he can see where he is about to go */
+  private gazeT = 0; gaze = 0;
   checkpoint!: Vec;
   frame = 0;
 
@@ -117,6 +124,8 @@ export class World {
   card: { title: string; sub: string } | null = null;
   areaTitleT = 0;
   private visited = new Set<string>();
+  /** chosen from the boss list: he is put in front of this one, and again each time he falls, until he has won */
+  private drill: BossStop | null = null;
 
   constructor(level: LevelDef) {
     this.player = new Player(level.spawn.x, level.spawn.y);
@@ -126,18 +135,19 @@ export class World {
   /** Put him in this level, at its start, with everything in it new. What he carries (the purse) he keeps. */
   load(level: LevelDef) {
     if (level.yard || this.level?.yard) this.dev.waves = !level.yard; // (in a training ground no one comes until the drum is beaten)
-    this.level = level;
+    this.level = level; this.drill = null;
     this.map = level.map;
     this.levelR = new LevelRenderer(this.map, level.theme ?? 'temple', level.hide);
     this.stage = null;
-    this.back = !level.stage && level.theme === 'jungle' ? new CanopyBack(this.map.pxH) : level.theme === 'castle' ? new CastleBack(level) : level.theme === 'field' ? new FieldBack(level, () => this.battle) : null;
+    this.back = !level.stage && level.theme === 'jungle' ? new CanopyBack(this.map.pxH) : level.theme === 'castle' ? new CastleBack(level) : level.theme === 'field' ? new FieldBack(level, () => this.battle) : level.theme === 'coast' ? new CoastBack(level) : null;
     this.paintPlace();
     this.particles = new Particles();
     this.particles.solid = (x, y) => this.map.solidAt(x, y);
     this.battle = level.battle ? new Battle(this, level.battle) : null;
+    this.works = level.works?.(this) ?? null;
     if (this.battle) this.dev.waves = true; // (a field cleared by hand somewhere else does not empty this one)
     this.enemies = []; this.allies = []; this.projectiles = []; this.actors = []; this.fx = []; this.hitboxes = []; this.lastHitboxes = [];
-    this.bench = []; this.wave = 0; this.hookLook = 0; this.quietT = 0;
+    this.bench = []; this.wave = 0; this.hookLook = 0; this.gazeT = this.gaze = 0; this.quietT = 0;
     this.boss = null; this.bossActive = false; this.bossDefeated = false; this.duel = null; this.duelDefeated = false; this.victoryT = 0;
     this.area = null; this.card = null; this.areaTitleT = 0; this.visited = new Set();
     this.anchors = level.anchors.map((a) => new Anchor(a.x, a.y, this.map));
@@ -149,12 +159,25 @@ export class World {
     this.loot = new Loot(level.id ?? 'level', level.loot ?? [], this.purse);
     const p = this.player;
     if (p.state !== 'normal') p.setState('normal');
-    p.hp = p.hpGhost = T.maxHp;
+    p.hp = p.hpGhost = T.maxHp; p.ail.clear();
     p.place(level.spawn.x, level.spawn.y);
     p.lastSafe = { x: p.x, y: p.y };
     this.spawnEnemies();
     this.pickRoom();
     this.camera.snap(p.cx, p.cy);
+  }
+
+  /** Straight to a boss (ui/bossList). */
+  goTo(b: BossStop, level: LevelDef) {
+    this.load(level); this.drill = b;
+    for (const a of level.areas) this.visited.add(a.title); // (it is his name that comes up, not the place's)
+    this.face();
+  }
+  private face() {
+    if (!this.drill) return; const p = this.player;
+    if (!this.drill.enter(this)) { this.drill = null; return; }
+    p.hp = p.hpGhost = T.maxHp; p.ail.clear(); p.chakra = T.maxChakra; p.used = {}; p.lastSafe = { x: p.x, y: p.y };
+    this.projectiles = []; this.pickRoom(); this.camera.snap(p.cx, p.cy);
   }
 
   /** Put up the chosen backdrop (see render/places). */
@@ -184,6 +207,7 @@ export class World {
       if (e instanceof Kagero) this.duel = e;
       this.enemies.push(e);
     }
+    this.works?.reset();
   }
 
   private admit(s: EntitySpawn): Enemy {
@@ -214,7 +238,7 @@ export class World {
       if (at >= lo && at <= hi && Math.abs(at - p.cx) > 70) x = at;
     }
     // the two that hang in the air, the rest on the ground
-    const y = st.floorY - (type === 'archer' ? 80 : type === 'bat' ? 120 : type === 'lantern' ? 60 : 0);
+    const y = st.floorY - (type === 'archer' ? 80 : type === 'bat' ? 120 : type === 'chhatri' ? 74 : type === 'lantern' ? 60 : 0);
     const e = this.admit({ type, x, y, facing: x < p.cx ? 1 : -1 });
     this.particles.dust(x, e.feetY, 10);
   }
@@ -256,6 +280,7 @@ export class World {
     this.unlimited();
     if (this.talk) { if (!this.talk.step(this)) this.endTalk(); } else if (this.lesson && !this.lesson.step(this)) this.lesson = null;
     this.battle?.hands();
+    this.works?.before();
     this.player.update(this);
     for (const n of this.npcs) n.update(this);
     if (this.battle && this.dev.waves && !this.talk) this.battle.step();
@@ -265,6 +290,7 @@ export class World {
     this.actors = []; // (one may leave another behind it: a ball, its smoke)
     this.actors = [...acting.filter((a) => a.update(this)), ...this.actors];
     this.keepYard();
+    this.works?.step();
     this.resolveHits();
     this.loot.update(this, DT);
     this.purse.tick();
@@ -287,9 +313,14 @@ export class World {
     this.pickRoom();
     const p = this.player;
     // a hook ring in reach pulls the view toward it, so a target is never off-screen
-    const ring = p.state === 'grapple' && p.hook ? p.hook.a : p.hookTarget;
+    const ring = p.state === 'grapple' && p.hook ? p.hook.a : this.works?.room ? null : p.hookTarget; // (not in the middle of a fight: the picture stays on the two of them)
     this.hookLook += ((ring ? Math.min(0, ring.y - p.cy) * 0.45 : 0) - this.hookLook) * 0.08;
-    this.camera.follow(this.battle?.scene?.eye ?? p.cx, p.cy + this.hookLook, p.facing, p.vx, p.vy, DT);
+    const dir = (input.held('down') ? 1 : 0) - (input.held('up') ? 1 : 0), rests = p.state === 'normal' && p.flourish <= 0 && !input.moveX() && Math.abs(p.vx) < 24 && !this.talk && !this.battle?.scene;
+    const looks = dir && rests && ((p.onGround && !p.wet) || (p.clinging && dir < 0));
+    this.gazeT = looks ? (Math.sign(this.gazeT) === dir ? this.gazeT + dir : dir) : 0;
+    const to = Math.abs(this.gazeT) > T.gazeWait ? (dir < 0 ? -T.gazeUp : T.gazeDown) : 0;
+    this.gaze += (to - this.gaze) * (to ? 0.075 : 0.16); if (!to && Math.abs(this.gaze) < 0.4) this.gaze = 0;
+    this.camera.follow(this.battle?.scene?.eye ?? p.cx, p.cy + this.hookLook + this.gaze, p.facing, p.vx, p.vy, DT);
     this.camera.updateFocus();
     this.camera.updateShake(DT);
     this.flashA = Math.max(0, this.flashA - DT * 2.4);
@@ -353,7 +384,7 @@ export class World {
   /** He has rested: everything he carries is full again, this is where he will wake, and the foes are back at their posts. */
   rest(at: RestFire) {
     const p = this.player;
-    p.hp = p.hpGhost = T.maxHp;
+    p.hp = p.hpGhost = T.maxHp; p.ail.clear();
     p.chakra = T.maxChakra;
     p.used = {};
     for (const s of this.shrines) s.lit = s === at;
@@ -389,7 +420,7 @@ export class World {
 
   private pickRoom() {
     const c = { x: this.player.cx, y: this.player.cy };
-    const room = this.battle?.room ?? this.level.rooms.find((r) => pointInRect(c.x, c.y, r));
+    const room = this.battle?.room ?? this.works?.room ?? this.level.rooms.find((r) => pointInRect(c.x, c.y, r));
     if (room) this.camera.room = room;
   }
 
@@ -515,7 +546,7 @@ export class World {
     purse.lost = purse.pran > 0 ? { x: p.lastSafe.x + p.w / 2, y: p.lastSafe.y + p.h, pran: purse.pran, level: this.level.id ?? 'level' } : null;
     if (purse.pran > 0) { purse.pran = 0; purse.pranT = 0; }
     p.hp = T.maxHp;
-    p.hpGhost = T.maxHp;
+    p.hpGhost = T.maxHp; p.ail.clear();
     p.used = {};
     p.chakra = Math.max(p.chakra, 20);
     p.iframes = 60;
@@ -532,6 +563,7 @@ export class World {
     this.spawnEnemies();
     this.pickRoom();
     this.camera.snap(p.cx, p.cy);
+    this.face();
     this.screenFlash('#16120f', 0.9);
     this.fx.push(new Ring(p.cx, p.cy, 4, 60, 0.6, '#e8b04a', 3));
   }
@@ -568,6 +600,7 @@ export class World {
       if (this.bare) { ctx.restore(); return; }
     }
     this.battle?.drawBack(ctx, v.x - 80, v.x + v.w + 80);
+    this.works?.drawBack(ctx, v);
     this.particles.drawDecals(ctx);
     this.loot.drawBack(ctx, this);
     for (const s of this.shrines) s.draw(ctx, this);
@@ -584,7 +617,9 @@ export class World {
     this.battle?.drawFront(ctx, v.y);
     this.loot.drawFront(ctx, this);
     this.player.draw(ctx, alpha);
+    if (!this.clean) { const p = this.player, q = 1 - alpha; p.ail.draw(ctx, p.cx + (p.px - p.x) * q, p.y + (p.py - p.y) * q - 24, this.frame); }
     if (this.stage) this.level.decor?.drawFront?.(ctx, v);
+    this.works?.drawFront(ctx, v);
     for (const f of this.fx) if (f.front) f.draw(ctx);
     const pl = this.player;
     drawCounterPrompt(ctx, this, lerp(pl.px, pl.x, alpha) + pl.w / 2, lerp(pl.py, pl.y, alpha));

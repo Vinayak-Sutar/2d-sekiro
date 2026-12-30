@@ -44,6 +44,8 @@ export function enemyHitsPlayer(w: World, hb: Hitbox): DefenseResult {
 export function playerHitsEnemy(w: World, hb: Hitbox, e: Enemy) {
   const p = w.player;
   e.credit = true;
+  // struck down at in the middle of a low blow, from above: he comes down on him with all of it (the jump counter)
+  if (hb.kind === 'pogo' && !e.kickTaken) { const at = p.footholdBelow(w); if (at?.e === e && p.vy > 0 && Math.abs(at.dx) <= at.q.r + 10) { p.mountOn(w, e, at.i); return; } }
   const res = e.receiveHit(hb, w);
   const c = e.center();
   const dir = Math.sign(c.x - hb.srcX) || p.facing;

@@ -1,6 +1,7 @@
 import { Rect, Vec, overlap } from '../core/math';
 import { Perilous, hitbox } from '../combat/hitbox';
 import { enemyHitsPlayer, playerHitsEnemy } from '../combat/damage';
+import { T } from '../tuning';
 import { sfx } from '../core/audio';
 import { GOLD, INK, VERMILION, JADE, CREAM } from '../render/particles';
 import { Ring, StoneSpike } from '../render/fx';
@@ -11,7 +12,7 @@ import type { World } from '../world';
 import type { Enemy } from './enemy';
 
 const DT = 1 / 60;
-export type ProjKind = 'orb' | 'ember' | 'jadeOrb' | 'shock' | 'shuriken' | 'fireball' | 'moon' | 'vajra' | 'dart';
+export type ProjKind = 'orb' | 'ember' | 'jadeOrb' | 'shock' | 'shuriken' | 'fireball' | 'moon' | 'vajra' | 'dart' | 'venom' | 'water';
 
 export class Projectile {
   dead = false;
@@ -48,6 +49,7 @@ export class Projectile {
     this.age++;
     this.life--;
     if (this.life <= 0) { this.burst(w, false); return; }
+    if (this.kind === 'venom' && !this.reflected) this.vy += 420 * DT; // (it is thrown, not shot)
     const sx = this.vx * DT, sy = this.vy * DT;
     this.x += sx; this.y += sy;
     this.traveled += Math.hypot(sx, sy);
@@ -90,6 +92,7 @@ export class Projectile {
       if (this.age % 2 === 0) w.particles.embers(this.x - Math.sign(this.vx) * this.r, this.y, 2, this.reflected ? '#ff9a4a' : Math.random() < 0.5 ? '#8cb2ff' : '#e6efff', 50);
       if (this.age % 4 === 0) w.particles.sparks(this.x, this.y, 1, this.reflected ? GOLD : '#e6efff', 0, Math.PI * 2, 140);
     }
+    if ((this.kind === 'venom' || this.kind === 'water') && this.age % 3 === 0) w.particles.spawn({ type: 'drop', x: this.x, y: this.y, vx: this.vx * 0.2, vy: 10, life: 0.4, size: 1.3, color: this.kind === 'venom' ? '#d6f06a' : '#d9fff6', grav: 360 });
     if (this.kind === 'moon' && this.age % 2 === 0) w.particles.glow(this.x, this.y, 5, this.reflected ? 'rgba(232,176,74,0.5)' : 'rgba(190,225,255,0.45)', 0.25);
     if ((this.kind === 'orb' || this.kind === 'jadeOrb') && this.age % 3 === 0) w.particles.embers(this.x, this.y, 1, this.reflected ? GOLD : this.kind === 'orb' ? '#ff6a3a' : JADE, 20);
 
@@ -102,6 +105,7 @@ export class Projectile {
         if (res === 'perfect' && this.kind !== 'shock') this.reflect(w);
         else if (res === 'block' && this.kind !== 'shock') this.burst(w, true);
         else if (res === 'hit' && this.kind !== 'shock') this.burst(w, true);
+        if (res === 'hit' && (this.kind === 'venom' || this.kind === 'water')) p.ail.add(w, this.kind === 'venom' ? 'venom' : 'chill', T.auraShot);
         if (res !== 'ignored') this.hitSet.add(p);
       }
     } else {
@@ -142,6 +146,7 @@ export class Projectile {
     if (this.kind === 'fireball') { this.blast(w); return; }
     if ((this.kind === 'dart' || this.kind === 'vajra') && !this.reflected) { stormBurst(w, this.x, this.y, this.kind === 'vajra' ? 30 : 22); return; }
     if (this.kind === 'dart') { explode(w, this.x, this.y, null, 26); return; } // deflected, it went up in fire
+    if (this.kind === 'venom' || this.kind === 'water') { for (let i = 0; i < 12; i++) w.particles.spawn({ type: 'drop', x: this.x, y: this.y, vx: (Math.random() - 0.5) * 260, vy: -40 - Math.random() * 150, life: 0.5, size: 1.7, color: this.kind === 'venom' ? (i % 2 ? '#d6f06a' : '#7fa82c') : i % 2 ? '#f0fffb' : '#7fd8d0', grav: 520 }); if (loud) sfx.play('splash', 0.6); return; }
     const col = this.kind === 'ember' || this.reflected ? '#ff9a4a' : this.kind === 'jadeOrb' ? JADE : this.kind === 'moon' ? '#cfe6ff' : VERMILION;
     w.particles.embers(this.x, this.y, 10, col, 120);
     w.particles.ink(this.x, this.y, -this.vx, -this.vy, 5, INK, 120);
@@ -228,6 +233,7 @@ export class Projectile {
     if (this.kind === 'ember') { drawFireball(ctx, this.x, this.y, this.r, Math.sign(this.vx) || 1, this.age / 60); return; }
     if (this.kind === 'vajra') { drawVajra(ctx, this); return; }
     if (this.kind === 'dart') { drawDart(ctx, this); return; }
+    if (this.kind === 'venom' || this.kind === 'water') { drawGlob(ctx, this); return; }
     const core = this.reflected ? GOLD : this.kind === 'orb' ? '#ff6a3a' : '#7fd4b8';
     if (this.trail.length > 2) stroke(ctx, this.trail, this.r * 1.6, 0.5, this.reflected ? 'rgba(232,176,74,0.5)' : this.kind === 'orb' ? 'rgba(200,55,45,0.45)' : 'rgba(95,174,149,0.45)', 5, 0.6, 0);
     ctx.save();
@@ -256,4 +262,12 @@ function drawDart(ctx: CanvasRenderingContext2D, b: Projectile) {
   const dir = Math.sign(b.vx) || 1;
   if (b.reflected) drawFireball(ctx, b.x, b.y, b.r, dir, b.age / 60);
   else drawStormBall(ctx, b.x, b.y, b.r, dir, b.age);
+}
+
+/** A mouthful of something wet: venom, or the sea. It stretches the way it flies. */
+function drawGlob(ctx: CanvasRenderingContext2D, b: Projectile) {
+  const v = b.kind === 'venom', [dark, mid, lit, rgb] = b.reflected ? ['#6a3a10', '#e8a03a', '#fff0b8', '255,190,90'] : v ? ['#2b3a0e', '#9cc832', '#f2ffae', '190,240,80'] : ['#0d3f52', '#48b6bb', '#f4fffb', '130,230,220'];
+  glow(ctx, b.x, b.y, b.r * 3.6, rgb, 0.5); ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx)); const r = b.r, w = Math.sin(b.age * 0.6) * 1.2;
+  for (const [c, m] of [[dark, 1.25], [mid, 1], [lit, 0.42]] as const) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(r * 1.15 * m, 0); ctx.bezierCurveTo(r * m, -r * 1.1 * m, -r * 0.6 * m, (-r + w) * m, -r * 2.3 * m, w); ctx.bezierCurveTo(-r * 0.6 * m, (r + w) * m, r * m, r * 1.1 * m, r * 1.15 * m, 0); ctx.fill(); }
+  ctx.restore();
 }

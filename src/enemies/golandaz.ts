@@ -58,7 +58,7 @@ export class Golandaz extends Enemy {
   private clock = Math.floor(rand(0, 300));
   private lead = true;
   private cd = Math.round(rand(30, 60));
-  private far = new RimLayer(); private body = new RimLayer(); private front = new RimLayer();
+  private far = new RimLayer(0.6); private body = new RimLayer(0.6); private front = new RimLayer(0.6);
   private col: { skin: string; far: string; dark: string; dhoti: string; wrap: string };
 
   constructor(x: number, y: number, seed?: number) {

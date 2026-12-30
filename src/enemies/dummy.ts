@@ -79,7 +79,7 @@ export class Dummy extends Enemy {
         if (this.t >= 5) this.setState('idle');
         break;
       case 'pokeW':
-        // long, readable windup: the arm draws back while the 危 hangs overhead
+        // long, readable windup: the arm draws back while the marked hangs overhead
         if (this.t === 0) { this.announcePerilous('thrust', T.perilWindup + 6); this.facePlayer(w); }
         if (this.t >= T.perilWindup + 6) this.setState('poke');
         break;

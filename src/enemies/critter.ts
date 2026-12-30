@@ -18,7 +18,7 @@ export type Tone = (c: string) => string;
 export abstract class Critter extends Enemy {
   protected cd = Math.round(rand(20, 50));
   protected clock = Math.floor(rand(0, 400));
-  private layer = new RimLayer();
+  private layer = new RimLayer(1);
 
   constructor(x: number, y: number, w: number, h: number, hits: number) {
     super(x, y, w, h, hits * 13);
@@ -45,6 +45,7 @@ export abstract class Critter extends Enemy {
   /** Drawn as one figure with the light along its edge. The painter works facing right, its feet at 0,0; every colour goes through `tone`. */
   protected figure(ctx: G, fx: number, fy: number, c: Col, reach: number, up: number, down: number, paint: (g: G, tone: Tone) => void, rim = '#f0d3a0', rimW = 0.5) {
     const probe = c('#123456'), flat = probe === '#123456' ? null : probe;
+    if (this.grounded) { ctx.save(); ctx.fillStyle = 'rgba(16,8,24,0.32)'; ctx.beginPath(); ctx.ellipse(fx, fy + 0.6, this.w * 0.72, 2.2, 0, 0, 7); ctx.fill(); ctx.restore(); }
     this.layer.draw(ctx, fx - reach, fy - up, reach * 2, up + down, (g, tone) => {
       g.save(); g.translate(fx, fy); g.scale(this.facing, 1); g.lineCap = 'round'; g.lineJoin = 'round';
       paint(g, tone);

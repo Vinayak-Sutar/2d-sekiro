@@ -18,14 +18,14 @@ type Move = 'combo' | 'long' | 'feint' | 'thrust' | 'sweep' | 'iai';
  * He keeps the Ronin's three-cut string (the rhythm you already learned) and builds on it:
  * - **Long string:** the same three cuts, then a rising fourth and a coiled, heavy fifth.
  *   Deflecting the last cut of either string staggers him.
- * - **Feint:** he coils as for the first cut, then hops back and lunges with a 危 thrust (Mikiri it).
+ * - **Feint:** he coils as for the first cut, then hops back and lunges with a marked thrust (Mikiri it).
  * - **Iai flash-step:** sheathes, a glint at the hilt, then crosses the room in one draw cut. Deflect it
  *   for a big posture hit.
  * - Perilous thrust and sweep as before.
  *
  * Two Deathblow marks, as in Sekiro. The first one brings him back on one knee, then in phase 2:
  * - faster windups and embers on the blade;
- * - a 危 thrust can break off the middle of a string;
+ * - a marked thrust can break off the middle of a string;
  * - a rising cut follows the sweep to catch a careless jump.
  * Running his vitality to zero opens a Deathblow; it never kills him outright.
  */
@@ -225,7 +225,7 @@ export class Kagero extends Ronin {
         if (this.t >= 6) {
           this.newAttack();
           this.delayed = Math.random() < (this.ext ? 0.25 : 0.5);
-          // phase 2: the string can break off into a 危 thrust
+          // phase 2: the string can break off into a marked thrust
           if (this.phase === 2 && !this.ext && Math.random() < 0.3) { this.facePlayer(w); this.setState('thrustW'); }
           else this.setState('c3w');
         }
@@ -277,7 +277,7 @@ export class Kagero extends Ronin {
         this.cut(w, 1, 18);
         if (this.t >= 6) { this.cd = 26 + rand(0, 20); this.setState('recover'); }
         break;
-      // ── feint: coils like the first cut, then hops back into a 危 thrust
+      // ── feint: coils like the first cut, then hops back into a marked thrust
       case 'feintW':
         this.vx = 0;
         if (this.t >= 13) {

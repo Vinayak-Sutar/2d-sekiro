@@ -10,7 +10,7 @@ import type { World } from '../world';
  * Ashigaru Spearman: fights at the end of a long yari.
  * - Keeps you at spear's length and backs off if you crowd it.
  * - Poke, and a double poke whose second jab comes quickly (deflect both).
- * - Perilous 危 lunge (dash into it to Mikiri) and a perilous low reap (jump it).
+ * - Perilous marked lunge (dash into it to Mikiri) and a perilous low reap (jump it).
  * - Weak guard: stay in its face and the spear is a liability.
  */
 export class Spearman extends Enemy {

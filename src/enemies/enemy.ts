@@ -2,7 +2,7 @@ import { drawFlames, glow } from '../render/fire';
 import type { BeatKind, Kill } from '../combat/kills';
 import type { Looks } from '../character/looks';
 import { Hold, HoldKind, drawHold, shatter } from '../render/holds';
-import { Rect, Vec, approach, clamp, rand } from '../core/math';
+import { Rect, Vec, approach, clamp, lerp, rand } from '../core/math';
 import { Body, lineOfSight, moveX, moveY, onGround, touchingSpike, MOVE_LAND } from '../physics/collide';
 import { TILE } from '../physics/tilemap';
 import { Blown, tickBlown } from '../combat/blown';
@@ -13,10 +13,13 @@ import { Ring, TextPop } from '../render/fx';
 import { T } from '../tuning';
 import { drawPromptLine } from '../ui/prompts';
 import { drawDangerSign, drawPerilBadge, drawPerilGround, perilCap, perilHints, perilRgb } from '../ui/perilCue';
+import type { MountStyle } from '../player/mount';
 import type { World } from '../world';
 
 export const DT = 1 / 60;
 const SWORD = new Set(['slash', 'heavy', 'pogo', 'thrust', 'sweep']);
+/** a place to stand on somebody (world) */
+export interface Perch { x: number; y: number; r: number }
 export type HitResult = 'hit' | 'blocked' | 'deflected' | 'immune' | 'pogo';
 
 /** Colour helper used by enemy drawing: everything turns pale during the hit flash. */
@@ -92,11 +95,28 @@ export abstract class Enemy implements Body {
   /** Last time something showed this enemy's bars (hit, posture), for fading them in/out. */
   barsT = 999;
   kickTaken = false;
+  /** how he is answered by whoever lands on him in the middle of a low blow (see player/mount) */
+  readonly mount: MountStyle = 'heel';
+  /** frames he is still held down under Veer, or folded where he was stamped on */
+  pinned = 0;
+  /** How much of him gives under a weight: a man folds, a beast only dips. */
+  get give(): number { return this.bulk >= 4 ? 0.12 : 0.24; }
+  /** The places on him a man could come down on, now: the top of what is drawn there, and how far to either side feet still find it. */
+  perches(): Perch[] { return [{ x: this.cx, y: this.y + 3, r: this.w * 0.5 + 2 }]; }
+  /** the same, as they lie while he is pressed down */
+  footholds(): Perch[] { const k = 1 - this.give * this.crush; return this.perches().map((q) => ({ ...q, y: this.feetY + (q.y - this.feetY) * k })); }
+  /** a man's: his shoulders, or his back when he is bent over */
+  protected shoulders(j: { chest: Vec; neck: Vec }, scale: number): Perch[] {
+    const x = lerp(j.chest.x, j.neck.x, 0.7), y = Math.min(lerp(j.chest.y, j.neck.y, 0.7), j.chest.y) - 3.4;
+    return [{ x: this.cx + this.facing * x * scale, y: this.feetY + y * scale, r: 15 * scale }];
+  }
+  /** Veer has struck from on top of him. */
+  onMounted(_w: World) { /* what only he does about it */ }
   /** Health damage taken from ordinary hits. Duelists shrug off chip: win by posture, not by trading. */
   vitalityMult = 1;
   /** Above 0: falls to exactly this many sword hits, whichever cuts they are (skills still count by damage). */
   swordHits = 0;
-  /** Scales the share of posture a Mikiri or jump-kick takes (bosses shrug off more). */
+  /** Scales the share of posture a Mikiri or jump counter takes (bosses shrug off more). */
   answerPostureMult = 1;
   /** sweeps: kick grit along the floor through the windup (a foe that draws its own ground tell turns this off) */
   groundTell = true;
@@ -125,6 +145,8 @@ export abstract class Enemy implements Body {
   leash: number | null = null;
   /** Raise the peril / posture marks above tall heads and hats. */
   markLift = 0;
+  /** His unblockable blows land somewhere else than where he winds them up: no stroke is painted on the ground for them. */
+  roams = false;
   /** Frames since Sen stepped past his thrust (0 = not pinned): weapon held to the ground under Sen's foot. */
   pinT = 0;
   /** Above 0: when Sen pins his thrust underfoot he also cuts down at him, for this much (a long-weapon foe). */
@@ -230,7 +252,7 @@ export abstract class Enemy implements Body {
 
   /** A perilous attack is coming or landing: the matching answer works now. */
   perilLive(): boolean {
-    return !this.dead && this.perilous !== null && this.perilousT <= perilCap(this.perilous);
+    return !this.dead && this.perilous !== null && this.perilousT <= (this.perilous === 'sweep' ? Math.max(T.kickUntil, this.perilHit + T.kickAfter) : perilCap(this.perilous));
   }
 
   // ───────────────────────── awareness
@@ -352,7 +374,9 @@ export abstract class Enemy implements Body {
     for (const e of w.enemies) if (e !== this && !e.dead && Math.abs(e.cx - this.cx) < 15) this.vx += (Math.sign(this.cx - e.cx) || 1) * 18;
   }
   /** Someone else is striking at the same man: this one waits his turn. */
-  protected waits(w: World) { return w.enemies.some((e) => e !== this && !e.dead && e.state === 'blow' && (!w.battle || e.mark === this.mark)); }
+  /** a blow of his is on its way: the others hold back */
+  get striking() { return this.state === 'blow'; }
+  protected waits(w: World) { return w.enemies.some((e) => e !== this && !e.dead && e.striking && Math.abs(e.cx - this.cx) < 620 && (!w.battle || e.mark === this.mark)); }
 
   /** Idle routine: stand, look the other way, stroll a little, and repeat. Walks home if it strayed. */
   protected patrol(speed: number, radius: number) {
@@ -415,6 +439,11 @@ export abstract class Enemy implements Body {
     if (this.slain) { this.vx = 0; this.physics(w); return; }
     this.fresh = false;
     if (this.seized > 0) { this.seized--; this.vx = 0; this.physics(w); return; }
+    if (this.pinned > 0) { // someone is standing on him
+      this.vx = 0; this.barsT = 0; this.physics(w);
+      if (--this.pinned <= 0 && this.state !== 'broken') this.stagger(T.mountStagger);
+      return;
+    }
     if (this.holdWear > 0) this.holdWear = Math.max(0, this.holdWear - 1 / 600);
     if (this.blown) { tickBlown(w, this); return; }
     if (this.held) { this.tickHold(w); return; }
@@ -594,6 +623,7 @@ export abstract class Enemy implements Body {
 
   /** Called when Sen perfect-deflects one of our attacks. Deflects are how posture is won. */
   onParried(w: World, hb?: Hitbox) {
+    this.harried = 0; // (earned: he may be cut at again)
     this.addPosture(w, (hb?.damage ?? 15) * T.enemyDeflectPostureMult);
     if (this.state !== 'broken' && this.deflectStagger > 0) this.stagger(this.deflectStagger);
   }
@@ -661,8 +691,8 @@ export abstract class Enemy implements Body {
     this.perilHit = hit;
     this.perilHops = 0;
     this.kickTaken = false;
-    // one sound for every kind, as the sign is one (with the hints on, each kind has its own)
-    sfx.play(!perilHints.on ? 'redWarn' : kind === 'thrust' ? 'warnThrust' : kind === 'sweep' ? 'warnSweep' : 'redWarn');
+    // the same growl under all three, and over it the sound of its own: a point, feet, a rope
+    sfx.play(kind === 'thrust' ? 'warnThrust' : kind === 'sweep' ? 'warnSweep' : 'warnGrab');
   }
 
   canGuard(): boolean {
@@ -682,6 +712,10 @@ export abstract class Enemy implements Body {
 
   /** We deflected Sen's swing: answer with a counter. Default: a guard pose. */
   onDeflectSen(_w: World) { this.setState('guard'); }
+  /** cuts taken one after another, close together, with no deflect between them; and when the last was */
+  protected harried = 0; private harriedAt = -9999;
+  /** He has been cut at too long without an answer: a boss turns the next one and gives his own. True if he did. */
+  protected fedUp(_w: World): boolean { return false; }
   /** Our grab connected (perilous grab). */
   onGrab(_w: World) {}
   /** We blocked a hit. */
@@ -703,7 +737,7 @@ export abstract class Enemy implements Body {
     // Each hit in a quick flurry raises the odds, so spam meets a wall and then a deflect.
     // a thrust goes through a raised guard, once: the stance is torn open. A duelist is ready for the next.
     if (hb.kind === 'thrust' && this.canGuard() && Math.sign(hb.srcX - this.cx) === this.facing) {
-      const read = this.deflectSkill > 0.3 && w.frame - this.thrustSeen < T.thrustMemory;
+      const read = (this.isBoss || this.deflectSkill > 0.3) && w.frame - this.thrustSeen < T.thrustMemory;
       this.thrustSeen = w.frame;
       if (read) {
         this.onDeflectSen(w);
@@ -714,6 +748,11 @@ export abstract class Enemy implements Body {
       sfx.play('guardBreak', 0.6);
       this.addPosture(w, hb.damage * 1.1);
       if (this.state !== 'broken') this.stagger(T.thrustPierceStagger);
+    }
+    // struck over and over with nothing asked of the one who strikes: a champion has had enough of it (see `fedUp`)
+    if (this.isBoss && SWORD.has(hb.kind) && this.state !== 'broken') {
+      this.harried = w.frame - this.harriedAt < T.pressedMemory ? this.harried + 1 : 1; this.harriedAt = w.frame;
+      if (this.harried > T.pressedHits && this.fedUp(w)) { this.harried = 0; return 'deflected'; }
     }
     const guardable = hb.kind === 'slash' || hb.kind === 'heavy' || hb.kind === 'spin';
     const fromFront = Math.sign(hb.srcX - this.cx) === this.facing || Math.abs(hb.srcX - this.cx) < 4;
@@ -839,7 +878,7 @@ export abstract class Enemy implements Body {
       ctx.restore();
     } else if (this.crush > 0.02) {
       ctx.save();
-      ctx.translate(fx, fy); ctx.scale(1 + 0.16 * this.crush, 1 - 0.3 * this.crush); ctx.translate(-fx, -fy);
+      ctx.translate(fx, fy); ctx.scale(1 + this.give * 0.5 * this.crush, 1 - this.give * this.crush); ctx.translate(-fx, -fy);
       sized(() => this.drawBody(ctx, fx, fy, c, w));
       ctx.restore();
     } else sized(() => this.drawBody(ctx, fx, fy, c, w));
@@ -923,7 +962,7 @@ export abstract class Enemy implements Body {
     if (this.passive || this.camp === 'ally') return;
     if (this.perilLive() && this.perilHops < 2) {
       if (perilHints.on) drawPerilBadge(ctx, fx, top - 24, this.perilous!, this.perilousT, this.perilHit, this.facing);
-      else drawDangerSign(ctx, fx, top - 22, this.perilousT, this.perilHit);
+      else drawDangerSign(ctx, fx, top - 24, this.perilous!, this.perilousT, this.perilHit, this.facing);
     }
     this.drawAwareness(ctx, fx, top, w);
     // Deathblow seal

@@ -63,7 +63,7 @@ const def: SkillDef = {
   allowAir: false,
   usesSword: false,
   cancelFrom: 4,
-  canUse: (p) => p.hp < T.maxHp,
+  canUse: (p) => p.hp < T.maxHp || p.ail.fill > 0 || p.ail.active,
   start(p, w) {
     begin(p, this);
     w.fx.push(new Bottle(p));
@@ -79,7 +79,7 @@ const def: SkillDef = {
     }
     if (t === HEAL) {
       p.spend(w, this);
-      p.hp = Math.min(T.maxHp, p.hp + AMOUNT);
+      p.hp = Math.min(T.maxHp, p.hp + AMOUNT); p.ail.clear();
       sfx.play('heal');
       w.fx.push(new Ring(p.cx, p.cy, 4, 38, 0.4, GOLDEN, 3), new TextPop(p.cx, p.y - 6, `+${AMOUNT}`, GOLDEN, 10));
       w.particles.embers(p.cx, p.cy, 14, GOLDEN, 80);

@@ -70,7 +70,7 @@ The on-screen prompts switch to the last device you used.
 4. **Spend chakra** on skills. Normal hits build chakra slowly (5 of 100 per hit), parries fast.
 5. **Dodge away, not through.** The dash slips a blow for its first 10 frames (`T.dashIFrames`, kept in `Player.dodgeT`) **only if it is moving away from where the blow comes from** (`srcX` of the hitbox, or the projectile's tail). Dashed into, a blow lands as if you had stood still. Being hit ends the dodge.
    - **Why:** this is a parry game. Blows are met with the blade; the dash is for leaving, as with Sekiro's grabs and sweeps, not for passing through a swing untouched. Some designers argue that a dash with invulnerability defeats the point of dodging, since you can dash straight through anything.
-   - **The one exception is the 危 thrust:** dashing into it is the stamp counter (Mikiri), checked before the dodge.
+   - **The one exception is the marked thrust:** dashing into it is the stamp counter (Mikiri), checked before the dodge.
    - Leaving is still safe: the dash covers about 94 px in 12 frames, so a dodge away from a grab or a lightning strike carries you out of reach.
 
 Every attack has its frame data (startup, active and recovery frames) in `src/player/combat.ts`. Jump, dash and parry can cancel the recovery after an attack, and attack presses are buffered for 9 frames.
@@ -92,7 +92,7 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
   - A shot falling steeply (more than about 35 degrees) is met only by the high guard, turned to the side it comes from. Straight down, either side will do.
   - The high guard leaves level shots to the ordinary one. Blows of the blade meet either guard.
   - So a foe or boss that shoots from above (the Lantern Archer from close under it, a later boss from the upper left or right) asks for the high guard. Try it with **Shots from above** in the dev panel.
-- **Deflects** fill it most (`enemyDeflectPostureMult`). Hits that land fill it a little (`hitPostureMult`). A **Mikiri** fills 30% and a **jump kick** 30%.
+- **Deflects** fill it most (`enemyDeflectPostureMult`). Hits that land fill it a little (`hitPostureMult`). A **Mikiri** fills 30% and a **jump counter** 30%.
 - Posture recovers after a short pause, and **more slowly at low health**. Wounding a foe makes breaking it easier.
 - **Full posture = broken.** It kneels for about 2 s with a red seal, and **Attack** performs a **Deathblow**.
   - The Jade Sentinel has **two Deathblow marks**. The first cracks it into phase 2.
@@ -121,20 +121,50 @@ There is no stamina bar. **Posture** is what stops you spamming, on both sides.
 
 **Perilous attacks** are the marked exception, and cannot be guarded. The Dvarapala has none; the older enemies in the lab and the bosses do.
 
-**How they're shown (the Sekiro way, the default):**
-- **One sign for every kind:** a red 危 flares over the attacker as the windup starts and is gone before the blow, with one shared sound.
-- **The answer is read from the body.** Three rules hold for every foe; the tutorial before the first boss will teach them:
-  - **Sweep → jump:** in the windup the attacker gets low, its weapon or body down near the ground, and grit flies. If it goes to the ground, leave the ground. Foes that don't draw their own tell kick grit forward along the floor through the windup (`Enemy.groundTell`).
-  - **The jump counter:** jump while a low 危 attack is coming and you're close to the attacker. As the blow comes, Sen lands on its back and kicks off it ("Jump Counter"): a big piece of posture and a long stagger. Jumping again or attacking in the air still triggers it the old way.
-  - **Thrust → Mikiri:** the point drawn back level, aimed at you.
-  - **Grab → dash away:** weapon away or hands thrown open, the body pulled back to spring.
-- **Why:** a coloured badge per kind told the answer before the body did, so nobody learned to read the windup. The amber sweep badge also marked the ground around the attacker even when he leapt somewhere else.
-- **The old teaching aids are still there.** Dev panel → **Danger hints** brings back the coloured badges, the ground they cover, the answer over the hero and the touch-button labels:
+**How they're shown: three signs** (`src/ui/perilCue.ts`). Until 2026-12-23 every kind had one shared sign, a red Japanese 危 as in Sekiro. The user asked for a sign that belongs to this game and tells the three answers apart. **The red is his blow, the gold dot (the bindu) is you, and the dot goes where you should be:**
+
+| Sign | Means | Answer | Its sound | The body says the same |
+|---|---|---|---|---|
+| **The spear**, the dot dropping onto its shaft | a thrust | **dash into it** and step on it (Mikiri) | two notes of steel, climbing | the point drawn back level, aimed at you |
+| **The half moon**, the dot rising above it | a low blow | **jump**, and land on him (the jump counter) | two low drums | the weapon or the body goes down to the ground |
+| **The noose**, the dot leaving it | a grab, a breath, a weight coming down | **dash away** | a rope creaking tight | hands thrown open, or all of him lifted up |
+
+- **They differ in shape, in the way the dot moves and in sound, never in colour alone**, so they work for colour-blind players and against any background. All three are red, because red means one thing: a guard won't stop it.
+- **A brush stroke shows where the blow will go** for the first 26 frames: level at the chest, along the floor, or a ring on the ground round a great beast. Bosses who leap (`roams`: Vrika, Maha Gadadhar) and men who lunge to grab have none, because it would mark ground they're about to leave.
+- The pause screen explains the three in one line.
+- **Dev panel:** **Coloured signs** also gives each its own colour (red, amber, violet). **Danger hints** adds the old teaching aids: badges with words, the ground covered, and the key over the hero's head.
+- **Other ways, not chosen:** colour only (fails for colour-blind players and against sunset or fire; the user disliked the amber badge); the word or the button on screen (tells the answer, so nobody learns to read); the weapon itself glowing in three ways (beautiful, but lost on a crab or a cobra); sound only (nothing with the sound off); three Devanagari letters (only for those who read them).
+
+**Every boss of the coast asks for all three answers, or two.** The user: "u just kept jump counter for every brut attack". Counted then: Chekavar and Karkata had nothing but jumps, and only Rakhandar had a thrust.
+
+| Boss | Spear: step on it | Half moon: jump | Noose: get away |
+|---|---|---|---|
+| **Chekavar** | the ribbon wound at his hip like a drill, then let go (new) | the ribbon along the ground | none |
+| **Karkata** | the great claw shut and drawn back, then straight out (new) | the rake; the burst out of the sand (the bell) | stands on its toes and sits down (was a jump) |
+| **Tandel** | the anchor in both fists, as a ram (new) | the anchor hauled home; the stamp (now rare) | hands that throw |
+| **Kalinga** | the head low and drawn back, then along the floor (new) | the tail | the coils |
+| **Rakhandar** (unchanged) | the thrust | the low cut | the fire (leave at the sign: it lasts) |
+| **Makara** | the trunk stiff as a spear, crouched low (new) | the tail | the breath in |
+
+- What's stepped on is **held to the ground under Veer's foot** (`pinned` poses in `beast.ts`; `under()` for the men), and each has its own words: Ribbon, Claw, Anchor, Head or Trunk Pinned.
+- **Right up against him, any dash counts as stepping on it** (`checkMikiri`). Before, a dash "into" him went out through his back and into the blow.
+- `cine/signs.ts`: `check` tries every answer from several distances, `strip <who>` draws the thrust and the stamp, `sheet` draws the signs. `cine/tones.ts` measures the sounds.
+
+**The jump counter** (sweeps only): jump over the blow and come down **on** the one who struck it. Pressing jump nearby is only a jump: nothing happens until his feet are on him.
+- Hold towards the foe and the jump carries him there (`steerOnto` in `player.ts`); let go or pull away and it's an ordinary jump. A down-strike onto the foe counts too. The foe can be landed on for `kickAfter` frames after the blow.
+- Every foe says where he can be stood on (`perches()` in `enemy.ts`) and how he is finished (`mount`).
+- **One movement, not four** (the user: "still feels clunky"). The fall is the windup: over a foe Veer drops faster and takes the shape of the blow in the air (`divePose`). **The landing is the blow.** Then his legs give and throw him off, 8 to 13 frames later, keeping the speed he brought. It used to stop him for about 0.75 s: landing, waiting, striking, slow motion.
+- **Four finishes** (`src/player/mount.ts`): **heel** (men: Chekavar, Senapati, Meghanada), **cut** along the back, the only one that comes after the landing (Vrika, Rakhandar), **stamp** with both feet (Tandel, Maha Gadadhar, Gajraj's forehead, Karkata's bell, which rings), **plunge**, the blade driven in (Kalinga's head or coils, Makara's nape or back).
+- **What you see and hear** (`src/combat/jumpCounter.ts`): a gold lotus struck open under his feet (nothing else in the game looks like it), a flash, dust and a pushed wave along the ground, and one sound of its own (`stomp`). **Then what that foe is made of:** spring steel sings, straw crunches and anklet bells shake, an anchor's chain rattles, plates clash, scales crack, a bell rings on; and his own voice a moment later. Every new foe needs an entry in the `OF` table there.
+- He leaps off backwards; hold forward to go over the foe.
+- `cine/mount.ts`: `check` tries 20 jumps on every boss, `strip <who> close` pictures one frame by frame.
+
+**The teaching aids** (Danger hints):
 
 | Kind | Badge over the enemy | On the ground | Answer | Reward |
 |---|---|---|---|---|
 | Thrust | Red diamond, arrow pointing at you | The lane the point will travel | **Dash into it** (Mikiri) | Posture +30%, a long stagger with the weapon pinned to the ground |
-| Sweep | Amber plate, curved arrow | The disc the blade will cover | **Jump** close to it: Sen lands on it and kicks off (the jump counter) | Posture +30%, stagger, a bounce up |
+| Sweep | Amber plate, curved arrow | The disc the blade will cover | **Jump** over it and land on the attacker (the jump counter) | Posture +30%, stagger, a leap off |
 | Grab | Violet | none | **Dash away** (a dash into it is caught) | The Oni Monk slams the hero for 26 |
 
 - **Prompt over the hero:** the key and the action ("Shift INTO IT") with a bar that runs out with the window.
@@ -266,14 +296,14 @@ Kagerō is built on the Ronin, so the rhythm you learned in the Barracks is the 
 - **Moves:**
   - **The three-cut string**, with the delayed third cut.
   - **The long string:** the same three cuts, then a rising fourth and a coiled, heavy fifth that is sometimes delayed. Deflecting the *last* cut of either string staggers him.
-  - **Feint:** he coils as if for the first cut, then hops back into a 危 thrust (Mikiri).
+  - **Feint:** he coils as if for the first cut, then hops back into a marked thrust (Mikiri).
   - **Iai flash-step:** he sheathes his sword, a glint shows at the hilt, then one draw cut crosses the room. A deflect takes a big chunk of posture and staggers him.
-  - **危 thrust and 危 sweep.**
+  - **A marked thrust and a marked sweep.**
 - **Phase 2:**
   - every windup is 15% faster;
-  - a 危 thrust can break off the middle of a string;
+  - a marked thrust can break off the middle of a string;
   - a rising cut follows the sweep to catch a jump, so deflect it in the air.
-- **Mikiri and jump-kicks** take only 60% of their usual posture share from him (`answerPostureMult`).
+- **Mikiri and jump counters** take only 60% of their usual posture share from him (`answerPostureMult`).
 - **Fight length** in a simulated duel: flawless deflects take about 30 s; 70% deflects take about 60 s and lose roughly three health bars.
 
 The Character Lab (`lab.html`) has a **Dojo** row that spawns any foe next to the hero, plus an Invincible toggle.
@@ -570,6 +600,81 @@ After the first playtest ("very crowded") there are 2 men and a flag instead of 
 - **HUD:** under the bars, the pran flame and count, any pran waiting where you fell, the gold coin and count, and one diamond per relic in the level. A number that has just grown burns white for a moment.
 - **Levels and places** (`render/places.ts`, `main.ts`): a place now names its level. Choosing one in another level calls `World.load`, which resets the level and its foes, loot and fires but keeps the hero and his purse.
 
+## The coast: Samudra Kot (`src/level/coast.ts`, `src/coast/`, theme `coast`)
+A shore under the Western Ghats and a fort standing in the sea off it. 420 × 58 tiles, six fires, six relics, 33 small foes and six rings. All names are placeholders and there is no story in it.
+
+**The shape** (what we took from Stormveil and from metroidvania maps):
+- **The way on is seen before it can be used.** He wakes beside a water-gate with the jetty behind it, and the fort on the horizon. The gate only opens from the other side, so the first half is a loop: left along the shore, down, and back underneath, to come up behind it.
+- **Then a crossing, then the fort.** The view changes with the ground covered: noon on the shore, dark in the caves, sunset on the sea wall.
+- **A fire before every hard ring.** Three hard bosses stand behind mist (`fog`), three champions in the open.
+
+**One idea, taught, tested and turned: the water carries him.** (And since the second version he can go under it.)
+| Where | The toy | What it asks |
+|---|---|---|
+| Tide pools | the tide comes and goes by itself | wait, float, step out |
+| Grove | leaning palms: stand on the crown, it bends, jump and it throws him (6 tiles) | time the jump; squirrels throw coconuts he can deflect |
+| Blowholes | a vent bubbles, then blows for 1.3 s | ride one to the next over urchins, off jellyfish (down + attack) |
+| The throat | a shaft down, and a spout back up | the way back is always there |
+| Bell chambers | strike a bell and the water comes, and a slab shuts behind it | raise the floor when *he* wants it |
+| Strait | a ferry that goes when he stands on it and comes when he waits for it; flying fish | deflect them on a moving floor. Something large is under the water: it keeps him company, then its eyes light, then it comes through. Swim out of its line |
+| Last ring | the **boss** raises the water | the same idea, used against him |
+
+**Code:** `Works` (`src/level/works.ts`) is what a level with moving parts gives the world: `before`, `step`, `bear` (what carries him), `drawBack`, `drawFront`, `room`. `sea.ts` is the water, `rides.ts` the palms, spouts, boat, gate and bells, `trial.ts` the rings and the mist.
+
+**Small foes**
+| Foe | Its one rule |
+|---|---|
+| **Khekda**, fiddler crab | the claw is a shield: cut it from the front and it only slides. Deflect the claw and it opens; or go over it. Make it miss and the claw is stuck in the sand. Knocked into a wall it lies on its back |
+| **Shekru**, giant squirrel | throws, then is somewhere else. A lob from its lap; standing up on its hind legs, a flat hard one. Deflect one back; or strike one that has rolled to a stop, and it goes for whoever is in front |
+| **Chhatri**, jellyfish | bounce off the top of it. Linger beside or under it and it draws in and lights up (52 frames), then lightning below the brim: leave, be above, deflect it, or **cut it**: any cut hurts it, wherever it lands, puts its light out and pushes it off |
+| **Udan**, flying fish | the water boils where it will come out; then one leap. They come as a shoal, one every 30 frames: have the first and you have the beat |
+| **Khalashi**, boatman | throws a net on a rope (dodge it, or cut it). Caught, he is hauled in towards the hooked blade; any cut frees him |
+
+**Pirates** (`dakait.ts`, `bandar.ts`; at the fort landing, on the beach, and three of them on Tandel's deck)
+| Foe | Its one rule |
+|---|---|
+| **Dakait**, sea robber | two cuts, down and back up. One deflect does not stop him, two do. Stand on his toes and he kicks. On a ship he hangs in the rigging and swings down heels first: turn that and he loses the rope. One at a time |
+| **Bandukchi**, gunner | the match burns, his foot goes down, it fires: the ball can be deflected home to him. Then he has to load (3 s): that is the time to be there. Near a loaded gun, he uses the butt |
+| **Bandar**, ship's monkey | jumps for the purse (a fifth of the gold, 20 at most) and runs. Caught, it gives back half as much again. Not caught, it is gone |
+
+Tandel's crew (`crew` in his `TrialDef`) has to be beaten before he fights, and stays beaten when Sen falls to him.
+
+**The three champions** (one deathblow each)
+- **Chekavar**, a whip-sword fighter in a hide corselet. Reach is his whole fight: the ribbon lashes and is *pulled back* through you a beat later, so one deflect is never enough. Low sweep marked along the ground: jump. Get inside it and he has only his shield.
+- **Karkata**, a great crab with a temple guardian's face for a shell and a ship's bell on it. It faces us and goes sideways, so the claw on Sen's side does the work and turning is a small twist, never a flat flip. Smash, snip (the far claw reaches across), both claws shut in a clap, a rake along the ground (marked). A smash that isn't deflected leaves the claw in the sand: that is his opening. It blows slow bubbles that follow him: cut them. The great claw shut and drawn back is a thrust: step on it. Live under it and it stands up on its toes and sits down: get out from under it. From far off it ploughs across the ring; it digs in, and the sand shows where it goes. At half its life the shell cracks and it hurries. Broken, it lies on its back.
+- **Tandel**, the captain, with his ship's anchor. Smash, swing, heave; a dragging run; a leap; from across the deck he throws it, then hauls it back along the planks (marked): jump it. The anchor held level in both fists is a ram: step on it. Come close and he never stands still: the shoulder, a stamp (jump, rare), hands that throw Sen over his back (marked) (get away), or the anchor round him three times.
+
+**The three behind the mist** (two deathblows each)
+- **Kalinga**, a cobra as tall as a tree. It has no feet to read, so **the hood shuts exactly 20 frames before it strikes**. Tail along the ground: jump. Head low and drawn back, hood already shut: step on it. It breathes on the floor, and the floor smokes. Live among its coils and they close (marked): dash out. Its breath is venom (see build-up). Second life: the water rises; it dives, and the boiling shows where it comes up.
+- **Rakhandar**, the fort's watchman, in palm leaf and a wooden boar's face. A long blade, a thrust (step on it), a low cut (jump), fire breathed at arm's length (get clear). When he stamps, fire runs along the stones: jump. The face breaks for the second life; the one under it burns, and he turns with the blade three times.
+- **Makara**, half crocodile, half elephant, half fish, on four legs like gateposts. Jaws, the trunk as a hammer, the tusks up from the ground, the tail sign, and a breath in that drags him to its mouth (marked). It scrapes the ground twice and charges: deflected at the tusks it goes over. Live in its shadow and it comes down on both forefeet. Its breath is cold (see build-up). Second life: it raises the sea, swims under him, and leaps.
+
+**Nobody can be hugged or stabbed to death** (the user on the first version: Chekavar fell to stab after stab, Tandel stood still up close, Makara could be stood under):
+- A second thrust inside `thrustMemory` is read and turned by any boss.
+- Four cuts in a row without a deflect between them (`pressedHits`) and he has had enough: `fedUp` answers. Rakhandar is left out: he was right as he was.
+- A beast crowded for a third of a second uses its `shove` blow (squat, squeeze, stomp), then not again for four seconds, so fighting close is still allowed.
+- `cine/coasthug.ts` measures it: a hero who only stands there, only stabs or only cuts, never wins in 40 s: Kalinga, Karkata, Makara and Tandel kill him nearly every time (three cut-spam runs in four for Karkata), and Chekavar holds him off. Not run on Rakhandar.
+
+**Build-up** (`src/combat/ailment.ts`, `aura…` in `tuning.ts`): from Monster Hunter's Teostra, whose fire hurts whoever stays close until it is put out, and Elden Ring's gauges. For 7 s in every 16 the air round Kalinga (venom) or Makara (cold) is alight, after a second of warning; a ring on the ground shows how far it reaches. Inside it a gauge fills over Sen's head in 2.7 s.
+- **Full:** 12 health at once, then venom takes one more every 0.4 s for 5 s (it never kills), and cold makes blows hurt a fifth more for 7 s.
+- **What helps:** leave the ring; every clean deflect takes a quarter off; the flask clears it; turning the last blow of a string, or breaking the beast, puts its breath out. So staying close is allowed, if it is spent deflecting.
+- Spat venom and spouted water add 30 when they hit.
+
+**On top of the water** (`afloat`): out of his depth he swims, on his front, at 150, and treads water when still. Jump leaps out; cuts and deflects work.
+
+**Under the water** (`updateSwim`, `stSwim` in `player.ts`; `swim…` in `tuning.ts`): hold down at the surface to dive, then swim in eight directions with no weight; let go and he drifts to a stop. Jump is a strong stroke, and a stroke up through the surface throws him out of the water. He can cut, dash and deflect down there. There is no breath to count: the danger is what lives there. A drowned gatehouse with a chest, and a pool under the bank, are for whoever looks.
+
+**Looking** (`gaze` in `world.ts`): standing still, or on a wall, hold up or down for a third of a second and the view slides up or down to show what is there. Any movement ends it.
+
+**Bodies, not paper** (the user on the first version: the crab "feels like made up of paper"):
+- **Round:** `src/render/solid.ts`. While a foe is drawn, every plain fill becomes a solid: a lit side, its own colour, a turn into cool shadow, a little light back from the ground. The light stays where it is when the figure turns. Then the whole outline gets a soft shadow on its far side. `new RimLayer(k)`: 1 for beasts, 0.6 for people, 0 for the hero, whose shading is in his picture. All enemies have it.
+- **Turned, not flipped:** `src/render/body3.ts`. Every joint of the three great beasts has a depth, and `yaw` swings the whole body round by way of facing us. A ball stays a ball all the way, so only places move, never thickness; what is nearer is drawn last. At rest they stand a little askew, so there is always a far side. Fine detail is left out of the outline pass (`form.sil`), and each part has its own small canvas area, which cut the drawing time (offline canvas: Kalinga 69 to 36 ms, Makara 85 to 66, Karkata 56 to 51). They still cost two to three and a half times what Rakhandar does.
+- **Heavy:** `beast.ts`. The body sinks on each step and after each blow (`press`, `sag`), leans into starts and stops (`lurch`), its feet land with dust and a thud (`footfall`), it gets going slowly (`mass`), and a shadow lies under it (`ground`).
+
+**Rules kept:** red only for what can't be guarded, never told by colour alone; the foot (or hood) says when; no blade while a wave or a fire is running.
+
+**Checks:** `bash cine/coast.sh` goes every step of the level with the real hero (jumps, tide, palms, spouts, bells, ferry, rings, falls and returns). `coasttricks.ts` tries everything the small foes do besides their one blow, `swimcheck.ts` the swimming and the looking. `coastsheet.ts` draws any of its people in every blow; `coastduel.ts` fights the six rings with the bot, `coasthug.ts` tries to cheat them, and `pirates.ts` tests the pirates, the crew and the build-up.
+
 ## Vrika, Wolf of the Low Tide (boss, `src/enemies/vrika.ts`, `src/level/shore.ts`, `src/render/shore.ts`)
 A temple guard cursed into the wolf, who comes out of the sea on full-moon nights. His fight is on **the Moonlit Shore**: wet sand under a full moon, the moon's light lying across the water, an old shore temple on the headland, palms and rocks in silhouette. Choose it where you choose the place (F), or spawn him from the dev panel's Bosses row.
 
@@ -592,8 +697,8 @@ A temple guard cursed into the wolf, who comes out of the sea on full-moon night
 
 | The body says | Answer |
 |---|---|
-| **He sinks to the ground**: belly and chin in the sand, arms flat along it, trembling and growling, dust at his jaw (+危) | **Jump.** Jump while he's close and you get the **jump counter**: Sen lands on his back as the blow comes and kicks off it, for a fifth of his posture and a long stagger. His hurtbox drops while he's low, so you land on him. |
-| **He rears up tall** with his arms thrown wide, front and back (+危) | **Dash away** from the pounce |
+| **He sinks to the ground**: belly and chin in the sand, arms flat along it, trembling and growling, dust at his jaw (+sign) | **Jump.** Jump over it and come down on him for the **jump counter**: Sen lands on his back and cuts along it, for a fifth of his posture and a long stagger. His hurtbox drops while he's low, so you land on him. |
+| **He rears up tall** with his arms thrown wide, front and back (+sign) | **Dash away** from the pounce |
 | An arm cocked behind his head, both arms straight up, the head drawn back with the jaws open, or coiled with both arms up | **Deflect** |
 
 **One rule for the fight: while his moonlight is in the air, he does not come in.** While shards are falling or waves are running through the sand, he keeps about 170 px off and circles. In the bot fights he never started a blow while one of his projectiles was out.
@@ -605,10 +710,10 @@ A temple guard cursed into the wolf, who comes out of the sea on full-moon night
 | Fang lunge, then sometimes a snap | head back, jaws wide (36); the snap follows 16 later | deflect both | 20, 12 |
 | Turnabout | Sen gets behind him as he recovers: he spins with a backhand (24) | deflect | 14 |
 | Pouncing dive | coiled, arms up (24), then a high leap onto Sen | deflect as he lands; it staggers him | 20 |
-| **Tide rake** | 危, **sinks to the ground** (held to frame 42), then one arm sweeps low across the sand (46) | **jump** (counter) | 22 |
-| **Earth split** | 危, **sinks to the ground**, rears up for an instant, then smashes the sand (48): waves split both ways | **jump** (counter, or jump the waves) | 22, waves 16 |
+| **Tide rake** | sign, **sinks to the ground** (held to frame 42), then one arm sweeps low across the sand (46) | **jump** (counter) | 22 |
+| **Earth split** | sign, **sinks to the ground**, rears up for an instant, then smashes the sand (48): waves split both ways | **jump** (counter, or jump the waves) | 22, waves 16 |
 | Moon shards | a leap up beside Sen; he hangs against the sky and throws 3 | high guard (Up + toward + deflect) sends them back into him | 11 each |
-| Pounce | 危, **rears up tall, arms thrown wide** (40) | dash away | 30, then a maul for 8 |
+| Pounce | sign, **rears up tall, arms thrown wide** (40) | dash away | 30, then a maul for 8 |
 
 **Strings (phase 1):**
 - rend–rend–cleave;
@@ -658,9 +763,9 @@ Ravana's son, the rakshasa prince who beat Indra and was called Indrajit, "conqu
 | Swing | laid back across his shoulders | deflect | 40 | 17 |
 | Overhead | raised high in both hands, up on his toes; may hang at the top | deflect (deflected: he staggers) | 48 | 24 |
 | Twirl | spinning the spear in one hand in front of him | deflect, each turn | 30, then 22 | 12 |
-| Swipe 危 | he drags the spear back along the floor and sinks wide and low, back half turned, the blade lying on the stone behind his heels throwing sparks; then one wide sweep round along the floor | jump (close: jump counter) | 48 | 24 |
-| Long thrust 危 | drawn back level at the hip, the point at you, free hand out, body coiled | dash in: stamp counter | 50 | 28 |
-| Grab 危 | he drives the spear into the stone and lets go; empty-handed, his claw raised high behind his head, his other hand reaching | **dash away** | 46 | 8, then held up by the throat: three surges of 5 and a throw for 10 (33 in all) |
+| Swipe (marked) | he drags the spear back along the floor and sinks wide and low, back half turned, the blade lying on the stone behind his heels throwing sparks; then one wide sweep round along the floor | jump (land on him: jump counter) | 48 | 24 |
+| Long thrust (marked) | drawn back level at the hip, the point at you, free hand out, body coiled | dash in: stamp counter | 50 | 28 |
+| Grab (marked) | he drives the spear into the stone and lets go; empty-handed, his claw raised high behind his head, his other hand reaching | **dash away** | 46 | 8, then held up by the throat: three surges of 5 and a throw for 10 (33 in all) |
 | Bolt | spear straight up, struck by lightning | jump the bolt on the floor | thrown at 52 | 18 |
 | Darts (phase 2) | spear cocked over his shoulder like a javelin, lightning in the blade; jabbed out three times | deflect each ball: it turns to fire and flies back into him | thrown at 28, 44, 60, at Sen's chest | 14 each |
 | Storm (phase 2) | spear held to the sky; a glow on the stone under you tightens and crackles | move or dash away from the glow | each 40 frames after it appears; four, 18 apart | 20 |
@@ -669,7 +774,7 @@ Ravana's son, the rakshasa prince who beat Indra and was called Indrajit, "conqu
 - jab-jab-swing, jab-jab-thrust, swing-overhead, overhead, twirl ×3, thrust (mostly from range: the lunge crosses the floor), swipe, jab-swipe, grab.
 - **Phase 2 adds:** jab-jab-swing-thrust, twirl ×3 then swipe, overhead-thrust, swipe-thrust, jab-grab, and the darts, the storm and the cloud.
 
-**Telling the three 危 apart** (the user's ask: the stamp and the jump counter must read differently): each answer has its own silhouette.
+**Telling the three perils apart** (the user's ask: the stamp and the jump counter must read differently): each answer has its own silhouette.
 - **Thrust (stamp):** the spear is level at his hip and points at you. Long, straight, aimed.
 - **Swipe (jump):** the spear points *away* behind him with its blade on the floor; he is wide, low and half turned. Everything at ankle height, sparks on the stone.
 - **Grab (dash away):** the spear stands in the stone and his hands are empty, one claw high behind his head.
@@ -693,36 +798,47 @@ Every boss and every level gets an entry here when it's built. The fight is won 
 - **Later bosses expect more flasks.** Their numbers go up as the player's flask count does.
 
 **The measure:** a scripted bot plays the real game code against the boss at three skill levels:
-- **master:** 95% perfect deflects, always jumps and dodges;
-- **good:** 70% perfect, 20% blocks, 85% of jumps, 75% of dodges;
-- **first try:** 40% perfect, 35% blocks, 65% of jumps, 50% of dodges.
+- **master:** 95% perfect deflects, always jumps (four in five onto him, for the jump counter) and dodges;
+- **good:** 70% perfect, 20% blocks, 85% of jumps (half of them onto him), 75% of dodges;
+- **first try:** 40% perfect, 35% blocks, 65% of jumps (one in five onto him), 50% of dodges;
+- **careful** (`coastduel.ts` only): answers like good, but strikes for a second and then keeps away for two, as people do. The other three never let go of a boss, so what he wins back shows only here.
 
 It attacks when he's open and backs off to drink at half health. A human master is about 1.5× slower than the bot.
+
+**Straight to a boss:** B (also on the title and pause screens, and in the dev panel) lists all twelve and puts Veer in the ring. Falling there starts the same fight again (`src/level/bosses.ts`, `src/ui/bossList.ts`; `cine/arenas.ts` enters every one).
 
 **Dials (`Enemy`):**
 - `postureMax`, `postureRegen`, `vitalityMult` (the share of vitality damage taken);
 - `postureDelay` (frames before posture starts coming back);
 - `guardPostureMult` (posture taken from a blow into his guard);
-- `answerPostureMult` (mikiri and jump-kick share);
+- `answerPostureMult` (mikiri and jump counter share);
 - the stagger on a deflected finisher.
 
 | Boss | Flasks expected | Vitality | Posture | Recovery /s | Delay | Guard ×| Hits Sen for | Bot: master | Bot: good | Bot: first try |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **Vrika** (first boss) | 3 | 420 per phase, takes 45% | 330 | 26 (phase 2: 28.6) | 30 f | 0.55 | 11–30, most 14 | wins 10/10, ~50 s, 0 flasks | wins 10/10, ~65–80 s, ~0.6–1.5 flasks, ~60–105 damage taken | wins 4–7 of 10, ~85–95 s, ~2.8 flasks, ~220 damage taken; every loss in phase 2 |
 | **Meghanada** (spear boss) | 3 | 420 per phase, takes 45% | 380 | 15 (phase 2: 16.5) | 60 f | 0.55 | 12–28, most 14; a grab 33 | wins 10/10, ~47 s, 0 flasks | wins 9–10 of 10, ~60–77 s, ~0.3–0.9 flasks, ~40–80 damage taken | wins 4–6 of 10, ~80–100 s, ~2.5 flasks, ~190–210 damage taken; nearly every loss in phase 2 |
-| **Maha Gadadhar** (field 1) | 1 | 400, takes 36% | 380 | 14 | 50 f | 1 | 24-34 | wins 6/6, 18 s, 0 | 6/6, 18 s, ~17 damage | 4/6, 20 s, ~60 damage |
-| **Pattadhar** (field 2) | 1 | 400, takes 36% | 430 | 18 | 45 f | 0.8 | 10-24 | wins 6/6, 22 s, 0 | 6/6, 24 s, ~15 damage | 6/6, 30 s, 0.8 flasks, ~70 damage |
-| **Gajraj** (field 3) | 1-2 | 500, takes 36% | 480 | 11 | 70 f | never guards | 20-28 | wins 6/6, 22 s, 0 | 6/6, 22 s, ~25 damage | 6/6, 28 s, 1.2 flasks, ~100 damage |
-| **Senapati** (field 4, two deathblows) | 2-3 | 400 per life, takes 40% | 330 | 15 (second: 16.5) | 50 f | 0.7 | 14-24 | wins 6/6, 39 s, 0 | 6/6, 39 s, 0.2 flasks | 6/6, 45 s, 1.3 flasks, ~90 damage |
+| **Maha Gadadhar** (field 1) | 1 | 400, takes 36% | 380 | 14 | 50 f | 1 | 24-34 | wins 6/6, 20 s, 0 | 6/6, 21 s, 0 flasks, ~18 damage | 4/6, 22 s, 0 flasks, ~62 damage |
+| **Pattadhar** (field 2) | 1 | 400, takes 36% | 430 | 18 | 45 f | 0.8 | 10-24 | wins 6/6, 22 s, 0 | 6/6, 24 s, 0.2 flasks, ~14 damage | 6/6, 30 s, 0.8 flasks, ~70 damage |
+| **Gajraj** (field 3) | 1-2 | 500, takes 36% | 480 | 11 | 70 f | never guards | 20-28 | wins 6/6, 24 s, 0 | 6/6, 24 s, 0.5 flasks, ~37 damage | 6/6, 29 s, 1.2 flasks, ~94 damage |
+| **Senapati** (field 4, two deathblows) | 2-3 | 400 per life, takes 40% | 330 | 15 (second: 16.5) | 50 f | 0.7 | 14-24 | wins 6/6, 42 s, 0 | 6/6, 45 s, 0.7 flasks, ~49 damage | 6/6, 50 s, 2.2 flasks, ~132 damage |
+| **Chekavar** (coast 1) | 1 | 380, takes 38% | 330 | 6 | 105 f | 0.85 | 8-17 | wins 6/6, 20 s, 0 | 6/6, 22 s, 0 flasks, ~11 damage | 6/6, 26 s, 0.2 flasks, ~37 damage |
+| **Karkata** (coast 2) | 1 | 460, takes 30% | 720 | 20 | 60 f | never guards | 14-23 | wins 6/6, 41 s, 0 | 6/6, 45 s, 0.3 flasks, ~40 damage | 6/6, 45 s, 1.3 flasks, ~111 damage |
+| **Kalinga** (coast 3, mist, two deathblows) | 2 | 440 per life, takes 36% | 430 | 23 | 55 f | never guards | 14-24, and venom | wins 6/6, 51 s, 0 | 6/6, 55 s, 0.3 flasks, ~53 damage | 7/12, 61 s, 1.8 flasks, ~155 damage |
+| **Tandel** (coast 4) | 1 | 400, takes 36% | 400 | 14 | 50 f | 1 | 14-34 | wins 6/6, 24 s, 0 | 6/6, 25 s, 0.2 flasks, ~30 damage | 6/6, 33 s, 1.5 flasks, ~110 damage |
+| **Rakhandar** (coast 5, mist, two deathblows) | 3 | 440 per life, takes 40% | 380 | 18 | 50 f | 0.7 | 14-24 | wins 6/6, 42 s, 0 | 6/6, 50 s, 1.2 flasks, ~87 damage | 11/12, 55 s, 2.1 flasks, ~141 damage |
+| **Makara** (coast 6, mist, two deathblows) | 3 | 480 per life, takes 34% | 480 | 25 | 60 f | never guards | 13-27, and cold | wins 6/6, 66 s, 0.2 | 6/6, 63 s, 0.7 flasks, ~54 damage | 9/12, 68 s, 1.3 flasks, ~113 damage |
 | Kagerō (mini-boss) | 3 | 240, takes 40%, keeps resistance in stagger | 230 | 21 | 50 f | 1 | 16–26 | ~30 s flawless | ~60 s, about three health bars | not measured |
 | Dvarapala (level guard, one deathblow) | 1–2 | 180, takes half | 115 | 15 | 50 f | 1 | 14–24 | not measured | not measured | not measured |
+
+**Readings for the coast:** Chekavar was "good but a little hard" in the user's playtest, so his pull comes later (36 frames, was 28), he waits longer between strings, holds a lash back less often, guards less, hits about a fifth softer and keeps his posture less well: a first try then cost about 40 damage, was 55. The user still found his posture coming back too fast, so it now waits 105 frames (was 60) and returns at 6 a second (was 12): against the careful bot he wins back 9% of a bar in a fight, was 55%, and the fight takes 44 s, was 61. The field and coast rows were measured again with the landed jump counter; Vrika's and Meghanada's were not. The two great beasts were too soft at first (a first try took 60-85 damage), so they now wait less between strings (`calm`), recover from a deflected finisher sooner (`reel`), and get their posture back faster. The bot reads their reach perfectly and never panics in water, so expect a person to find Kalinga and Makara harder than these numbers say. If they are still too easy in play, raise the recovery first.
 
 **Readings for Vrika:**
 - He's meant as the first real boss. A good player should win in one to three tries using one or two flasks. A first try should usually reach phase 2 and die there.
 - **History of the numbers:**
   1. **First build:** at 210 posture, 22 recovery and a 50-frame delay, the master bot broke him in 12 s a phase, because his recovery never got a chance to start. Settled on 320 / 26.
   2. **The rework:** windups grew from 17–19 frames to 30–46, and he waits while his projectiles are out. That made the fight a third longer, so posture came down to 280 and the rend's damage from 14 to 12.
-  3. **The jump counter:** two low attacks, far more often, and each one jumped close gives about a fifth of his posture (`answerPostureMult` 0.7) and a long stagger. The fight got shorter again, so posture went up to 330 and the rend's damage back to 14.
+  3. **The jump counter:** two low attacks, far more often, and each one landed on gives about a fifth of his posture (`answerPostureMult` 0.7) and a long stagger. The fight got shorter again, so posture went up to 330 and the rend's damage back to 14.
 - **The master bot is limited by his pace, not his posture.** It takes about a minute whatever the posture; the waits are the fight's breathing room.
 - Most damage taken still comes from the rending string, the deflect lesson. The shards and moonfall are the high-guard lesson; the rake and the leap are the jump lesson.
 - **Next to watch:** if human players find the frenzy's rake too hard to read after four deflects, lengthen its windup rather than drop it.
